@@ -1,6 +1,17 @@
 using FlashSaleExplorer.Api;
+using FlashSaleExplorer.Domain.Common;
+using FlashSaleExplorer.Infrastructure.Persistence;
+using FlashSaleExplorer.Infrastructure.Time;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
+
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
+    ?? "Data Source=./data/flashsaleexplorer.db";
+
+builder.Services.AddSingleton<IClock, SystemClock>();
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseSqlite(connectionString));
 
 builder.Services.AddProblemDetails(options =>
 {
