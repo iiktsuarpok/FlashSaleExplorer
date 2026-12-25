@@ -1,6 +1,7 @@
 using FlashSaleExplorer.Api;
 using FlashSaleExplorer.Api.Cli;
 using FlashSaleExplorer.Api.Modules.Auth;
+using FlashSaleExplorer.Api.Modules.Retailers;
 using FlashSaleExplorer.Domain.Common;
 using FlashSaleExplorer.Infrastructure.Identity;
 using FlashSaleExplorer.Infrastructure.Persistence;
@@ -113,6 +114,7 @@ app.UseAuthorization();
 
 app.MapHealthChecks("/health");
 app.MapAuthEndpoints();
+app.MapRetailerEndpoints();
 
 app.Run();
 
