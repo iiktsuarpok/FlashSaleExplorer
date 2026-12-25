@@ -1,6 +1,9 @@
+using System.Text.Json.Serialization;
 using FlashSaleExplorer.Api;
 using FlashSaleExplorer.Api.Cli;
+using FlashSaleExplorer.Api.Modules.Admin;
 using FlashSaleExplorer.Api.Modules.Auth;
+using FlashSaleExplorer.Api.Modules.FlashSales;
 using FlashSaleExplorer.Api.Modules.Retailers;
 using FlashSaleExplorer.Domain.Common;
 using FlashSaleExplorer.Infrastructure.Identity;
@@ -88,6 +91,11 @@ builder.Services.AddProblemDetails(options =>
     };
 });
 
+builder.Services.ConfigureHttpJsonOptions(options =>
+{
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+});
+
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks();
 
@@ -115,6 +123,8 @@ app.UseAuthorization();
 app.MapHealthChecks("/health");
 app.MapAuthEndpoints();
 app.MapRetailerEndpoints();
+app.MapFlashSaleEndpoints();
+app.MapAdminEndpoints();
 
 app.Run();
 
