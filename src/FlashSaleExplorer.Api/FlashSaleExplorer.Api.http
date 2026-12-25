@@ -1,0 +1,9 @@
+@FlashSaleExplorer.Api_HostAddress = https://localhost:7142
+
+GET {{FlashSaleExplorer.Api_HostAddress}}/health
+Accept: application/json
+
+###
+
+GET {{FlashSaleExplorer.Api_HostAddress}}/openapi/v1.json
+Accept: application/json

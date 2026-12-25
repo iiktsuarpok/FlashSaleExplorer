@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/FlashSaleExplorer.Api/FlashSaleExplorer.Api.csproj" />
+    <Project Path="src/FlashSaleExplorer.Domain/FlashSaleExplorer.Domain.csproj" />
+    <Project Path="src/FlashSaleExplorer.Infrastructure/FlashSaleExplorer.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/FlashSaleExplorer.Domain.Tests/FlashSaleExplorer.Domain.Tests.csproj" />
+    <Project Path="tests/FlashSaleExplorer.Integration.Tests/FlashSaleExplorer.Integration.Tests.csproj" />
+  </Folder>
+</Solution>
