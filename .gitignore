@@ -1,0 +1,39 @@
+# .NET build artifacts
+bin/
+obj/
+*.user
+*.suo
+*.cache
+.vs/
+.vscode/
+
+# SQLite local databases
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# Raw ingestion storage (Phase 1B+)
+data/raw-ingestion/
+
+# Frontend / Node
+node_modules/
+dist/
+dist-ssr/
+*.local
+coverage/
+
+# Secrets & local config
+.env
+.env.*
+!.env.example
+appsettings.Local.json
+secrets.json
+
+# Test results & OS clutter
+TestResults/
+*.trx
+.DS_Store
+Thumbs.db

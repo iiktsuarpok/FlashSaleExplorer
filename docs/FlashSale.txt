@@ -1,0 +1,1134 @@
+# Flash Sale Explorer
+## Project Specification v1.1
+
+**Project Name:** Flash Sale Explorer  
+**Document Version:** 1.1  
+**Date:** December 24, 2026  
+**Initial Market:** Canada, focusing on Quebec  
+**Development Approach:** AI-assisted development using Google Antigravity  
+**Project Status:** Finalized specification (awaiting Phase 1A plan approval)
+
+### Revision History
+
+| Version | Date | Summary |
+|---|---|---|
+| 1.0 | December 24, 2026 | Initial project specification. |
+| 1.1 | December 24, 2026 | Finalized with approved decisions (10 bilingual categories, CLI admin bootstrap, `./data/raw-ingestion` Git-ignored raw storage, HTTPS logo URLs + fallback, .NET 10 LTS & Node.js 26 LTS subject to install approval), minimal Phase 1A manual provenance, mandatory publish fields + `Unknown` channel warning, explicit UTC lifecycle calculation rules, cleaned-up URI scheme wording, and automated tests + Git checkpoints per milestone. |
+
+---
+
+# 1. Executive Summary
+
+Flash Sale Explorer is a web-based platform designed to collect, organize, validate, and publish information about upcoming and ongoing flash sales offered by retailers.
+
+The platform will aggregate information from multiple sources, including:
+
+- Promotional emails
+- Retailer websites
+- Submitted URLs
+- Text and structured files
+- FTP/SFTP repositories
+- RSS feeds
+- Retailer APIs
+- Other future data sources
+
+Collected information will be processed through a standardized ingestion pipeline, transformed into structured records, validated, and stored in a database.
+
+An administrator will review and approve flash sales before publication.
+
+Visitors will access a bilingual, mobile-friendly website displaying current and upcoming flash sales.
+
+The initial geographical focus will be Quebec, particularly Montreal and Laval, with an architecture capable of supporting other Canadian provinces and eventually international markets.
+
+## 1.1 Long-Term Vision
+
+Become a trusted discovery platform helping consumers find relevant, time-sensitive retail promotions.
+
+Future capabilities may include:
+
+- Geographic personalization
+- Retailer proximity filtering
+- Personalized sale alerts
+- Favorite retailers
+- Automated retailer monitoring
+- Advanced AI-assisted extraction
+- Mobile applications
+
+---
+
+# 2. Project Scope
+
+## 2.1 Business Domains
+
+The broader product ecosystem will contain two independent business domains.
+
+### Domain A: Flash Sale Explorer
+
+**Included in the current project.**
+
+Focuses on promotional events announced by retailers.
+
+Examples:
+
+- Weekend flash sales
+- Limited-time online promotions
+- Warehouse clearance events
+- Seasonal flash sales
+- Store-specific promotional events
+
+### Domain B: Discount Explorer
+
+**Excluded from the initial implementation.**
+
+A future independent application focused on individual discounted products.
+
+Examples:
+
+- Television discounted from $1,299 to $899
+- Laptop discounted by 40%
+- Headphones offered at a promotional price
+
+The two applications may eventually share infrastructure and exchange information through defined interfaces.
+
+However, Flash Sale Explorer must operate independently of Discount Explorer.
+
+---
+
+# 3. Target Market
+
+## 3.1 Initial Geographic Coverage
+
+- Country: Canada (`CA`)
+- Primary province: Quebec (`QC`)
+- Initial cities: Montreal and Laval
+- Currency: Canadian dollars (`CAD`)
+
+The system must support expansion to additional Canadian provinces and countries without major architectural changes.
+
+## 3.2 Language Requirements
+
+The application must support:
+
+- English (`en`)
+- French (`fr`)
+
+The user interface must support localization.
+
+Retailer-provided descriptions may remain in their original language initially. Each flash sale stores `SourceLanguage` (`en`, `fr`, or `unknown`).
+
+The data model should allow adding translated descriptions in future versions (for example, via a future `FlashSaleTranslation` table) without implementing translation workflows in Phase 1.
+
+Retailer categories must be stored as stable, language-neutral category keys and localized in the frontend UI. The approved Phase 1 category list is:
+
+| Key | English Label | French Label |
+|---|---|---|
+| `electronics` | Electronics | Électronique |
+| `apparel` | Apparel | Vêtements |
+| `home_garden` | Home & Garden | Maison et jardin |
+| `groceries` | Groceries | Épicerie |
+| `beauty` | Beauty | Beauté |
+| `sports_outdoors` | Sports & Outdoors | Sports et plein air |
+| `toys_games` | Toys & Games | Jouets et jeux |
+| `automotive` | Automotive | Automobile |
+| `general_retail` | General Retail | Commerce général |
+| `other` | Other | Autre |
+
+## 3.3 Sale Availability
+
+The platform must distinguish between:
+
+1. Online-only promotions (`Online`)
+2. Physical-store-only promotions (`Physical`)
+3. Promotions available both online and in physical stores (`Both`)
+4. Unknown channel (`Unknown`, allowed prior to publication when source data is incomplete)
+
+Geographic restrictions must be stored using a structured geographic scope when known (see Section 5.1).
+
+---
+
+# 4. User Roles and Permissions
+
+## 4.1 Public Visitor
+
+Visitors do not require authentication.
+
+Allowed operations:
+
+- Browse published flash sales
+- Search by retailer or keyword
+- Filter by retailer
+- Filter by category
+- Filter by sale channel (online, physical, both)
+- Filter by sale lifecycle status (active, upcoming, expired — expired hidden by default)
+- View sale details
+- Access original retailer websites
+
+Visitors cannot submit, edit, approve, publish, or delete flash sales.
+
+## 4.2 Administrator
+
+Administrators must authenticate before accessing management features.
+
+Allowed operations:
+
+- Create flash sales manually
+- Edit existing flash sales
+- Soft-delete and restore business records (sales, retailers)
+- Import information from supported files
+- Submit URLs for processing (Phase 1C)
+- Review extracted sale candidates and classification results
+- Resolve flagged duplicate candidates
+- Approve (publish), reject, or unpublish sales
+- Configure data sources
+- View ingestion history and raw source metadata
+- View verification history
+- Review processing errors
+- Manage retailer information
+
+All administrative operations must be protected by backend authorization.
+
+---
+
+# 5. Functional Requirements
+
+## 5.1 Flash Sale Management
+
+Each flash sale must support the following information.
+
+| Field | Type / Constraint | Description |
+|---|---|---|
+| Id | Unique identifier (GUID) | Stable primary key |
+| RetailerId | Nullable GUID (FK) | Associated retailer. **Optional during `Draft`, `PendingReview`, and `Rejected`; required before `Published`.** |
+| Title | String (required) | Sale event title |
+| Description | Nullable string | Event description |
+| SourceLanguage | Enum (`en`, `fr`, `unknown`) | Language of original title/description |
+| StartDateTimeUtc | Nullable UTC `DateTime` | Sale start timestamp normalized to UTC |
+| EndDateTimeUtc | Nullable UTC `DateTime` | Sale expiration timestamp normalized to UTC |
+| TimeZone | Nullable string (IANA ID) | Source IANA time zone (e.g., `America/Toronto` for Quebec EST/EDT) |
+| DiscountDescription | Nullable string | Promotional discount summary |
+| Currency | Nullable string (ISO 4217) | Currency code when relevant (default `CAD` when Canadian pricing is explicit) |
+| Category | Enum / stable key | Language-neutral retail category key |
+| SaleChannel | Enum (`Online`, `Physical`, `Both`, `Unknown`) | Availability channel |
+| GeographicScope | Structured value object | Scope type (`Unknown`, `OnlineOnly`, `Country`, `Province`, `City`, `MultiRegion`, `StoreSpecific`), optional `CountryCode`, `ProvinceCode`, `CityNames`, and `RawText` |
+| AppliesToAllLocations | Nullable bool | `true` = all retailer stores, `false` = specific linked locations, `null` = unknown |
+| SourceUrl | Nullable string (validated HTTP/HTTPS URL) | Primary original retailer URL |
+| LifecycleStatus | Enum (`Upcoming`, `Active`, `Expired`, `Unknown`) | Event timing state (independent of publication and verification) |
+| PublicationStatus | Enum (`Draft`, `PendingReview`, `Published`, `Rejected`, `Unpublished`) | Editorial workflow state |
+| VerificationOutcome | Enum (`NotVerified`, `VerifiedActive`, `VerifiedUpcoming`, `ConfirmedExpired`, `DateBasedExpired`, `VerificationFailed`, `NeedsReview`, `StatusUnknown`) | Outcome of the latest verification check |
+| LastVerifiedAtUtc | Nullable UTC `DateTime` | Timestamp of the last completed verification attempt |
+| CreatedAtUtc | UTC `DateTime` | Creation timestamp |
+| UpdatedAtUtc | UTC `DateTime` | Last modification timestamp |
+| IsDeleted | Bool (default `false`) | Soft-delete flag |
+| DeletedAtUtc | Nullable UTC `DateTime` | Soft-deletion timestamp |
+| DeletedBy | Nullable string | Identifier of administrator who soft-deleted the record |
+
+Start and end dates must be nullable.
+
+The application must never invent missing dates, discounts, retailers, or geographic information.
+
+When saving a `Draft` or `PendingReview` record, incomplete fields (including `RetailerId`, dates, and `GeographicScope`) are permitted.
+
+Before transitioning a sale to `Published`:
+
+- **`RetailerId`**, **`Title`**, and **`Category`** are **mandatory** (must be present and valid).
+- **`SaleChannel == Unknown`** is permitted **only** when the administrator receives an explicit warning and confirms publication; the acknowledgement must be recorded in `AuditLog`.
+- Missing dates or `GeographicScope` do not block publication, but must never be fabricated.
+
+## 5.2 Sale Lifecycle, Publication, and Verification
+
+Three independent state dimensions must be maintained:
+
+### LifecycleStatus
+- `Upcoming`
+- `Active`
+- `Expired`
+- `Unknown`
+
+All date-based lifecycle calculations compare stored UTC timestamps (`StartDateTimeUtc`, `EndDateTimeUtc`) against UTC `now` (`nowUtc`). Local IANA time zones (e.g., `America/Toronto`) are used only for parsing input wall-clock times into UTC (rejecting or flagging DST-invalid/ambiguous input explicitly) and formatting values for display.
+
+Deterministic calculation rules:
+
+| Date Condition | Calculated `LifecycleStatus` | Notes |
+|---|---|---|
+| Both dates missing (`null`) | `Unknown` | Do not assume active or expired without explicit evidence. |
+| Invalid range (`StartDateTimeUtc > EndDateTimeUtc`) | `Unknown` | Flag `VerificationOutcome = NeedsReview` and surface validation warning. |
+| Only `StartDateTimeUtc` present and `nowUtc < StartDateTimeUtc` | `Upcoming` | Start is definitively in the future. |
+| Only `StartDateTimeUtc` present and `nowUtc >= StartDateTimeUtc` | `Unknown` | End date unknown; do not assume indefinitely active. |
+| Only `EndDateTimeUtc` present and `nowUtc > EndDateTimeUtc` | `Expired` | End is definitively in the past (`DateBasedExpired`). |
+| Only `EndDateTimeUtc` present and `nowUtc <= EndDateTimeUtc` | `Unknown` | Start date unknown; treat as `Unknown` unless explicitly confirmed live. |
+| Both dates valid (`Start <= End`) and `nowUtc < StartDateTimeUtc` | `Upcoming` | Strictly before start boundary. |
+| Both dates valid (`Start <= End`) and `StartDateTimeUtc <= nowUtc <= EndDateTimeUtc` | `Active` | **Inclusive** UTC start and end boundaries. |
+| Both dates valid (`Start <= End`) and `nowUtc > EndDateTimeUtc` | `Expired` | Strictly after end boundary (`DateBasedExpired` unless already `ConfirmedExpired`). |
+
+Explicit retailer statements (for example, "This sale is over") take precedence and set `Expired` / `ConfirmedExpired`. If an explicit statement conflicts with stored dates, the conflict must also flag `NeedsReview` (and be logged) rather than being silently overwritten.
+
+### PublicationStatus
+- `Draft`
+- `PendingReview`
+- `Published`
+- `Rejected`
+- `Unpublished`
+
+There is no redundant intermediate `Approved` status in Phase 1: approving a sale in the review queue transitions it directly to `Published` (or `Unpublished` if the administrator explicitly approves it for later manual publication). Only records with `PublicationStatus == Published` and `IsDeleted == false` appear on the public website.
+
+For example, an expired sale may remain `Published` for historical reference if the administrator permits it.
+
+### VerificationOutcome
+- `NotVerified`
+- `VerifiedActive`
+- `VerifiedUpcoming`
+- `ConfirmedExpired`
+- `DateBasedExpired`
+- `VerificationFailed`
+- `NeedsReview`
+- `StatusUnknown`
+
+Every verification check appends an immutable `VerificationHistory` record rather than overwriting past evidence.
+
+## 5.3 Retailer Management
+
+The application must maintain a retailer directory.
+
+Retailer information includes:
+
+| Field | Description |
+|---|---|
+| Id | Unique identifier (GUID) |
+| Name | Display name |
+| NormalizedName | Lowercase/normalized name for matching and deduplication |
+| Slug | URL-safe unique slug (for active/non-deleted records) |
+| Website | Validated HTTP/HTTPS URL |
+| LogoUrl | Optional validated external HTTPS URL (rendered with a fallback image when absent or failing to load; no logo uploads in Phase 1) |
+| Description | Optional description |
+| BusinessCategory | Stable language-neutral category key |
+| Country | ISO country code (default `CA`) |
+| IsActive | Active status flag |
+| CreatedAtUtc | Creation timestamp |
+| UpdatedAtUtc | Last modification timestamp |
+| IsDeleted | Soft-delete flag |
+| DeletedAtUtc | Nullable UTC `DateTime` |
+| DeletedBy | Nullable administrator identifier |
+
+A retailer may have multiple physical locations.
+
+Retailer locations will be modeled separately to support future geographic filtering (Phase 3).
+
+## 5.4 Public Sale Discovery
+
+The public website must provide:
+
+- Current (`Active`) flash sales
+- `Upcoming` flash sales
+- Search functionality (by retailer name or keyword)
+- Retailer filtering
+- Category filtering (localized labels mapped to stable keys)
+- Sale channel filtering (`Online`, `Physical`, `Both`)
+- Sale lifecycle status filtering (`Active`, `Upcoming`, `Expired`)
+- Server-side pagination and deterministic sorting (default: ending soonest for `Active`, starting soonest for `Upcoming`, most recently ended for `Expired`)
+- Sale detail pages
+- Links to original retailer promotions (opened safely with `rel="noopener noreferrer"`)
+
+Expired sales must not appear in the default active-sale listing, but may be viewed when the visitor explicitly selects the `Expired` status filter.
+
+Unknown or unverified sales must not be presented as confirmed active promotions.
+
+---
+
+# 6. Multi-Source Ingestion Architecture
+
+## 6.1 Design Objective
+
+The application must support multiple independent data collection strategies.
+
+Adding a new source connector must not require changes to core flash sale business logic.
+
+All connectors must produce a common normalized ingestion record.
+
+Manually created flash sales must also preserve provenance by creating an associated `IngestionRecord` (source type `ManualEntry`) and `FlashSaleSource` link.
+
+## 6.2 Supported Connector Types
+
+| Connector | Description | Implementation Phase |
+|---|---|---|
+| Manual Entry | Administrator enters sale details (minimal provenance record in 1A) | Phase 1A |
+| File Import | Import TXT, HTML, CSV, JSON (max 5 MB per file) | Phase 1B |
+| URL Submission | Administrator submits a retailer URL (manual on-demand) | Phase 1C |
+| Email | Retrieve promotional emails | Phase 2 |
+| Web Monitoring | Periodically inspect retailer pages | Phase 2 |
+| FTP/SFTP | Import files from remote repositories | Phase 3 |
+| RSS/Atom | Retrieve promotional feeds | Phase 3 |
+| Retailer API | Integrate official retailer APIs | Future |
+
+## 6.3 Connector Contract
+
+Every connector must support a common set of capabilities.
+
+Required responsibilities:
+
+1. Identify its source type.
+2. Retrieve or receive source information.
+3. Produce a normalized ingestion record.
+4. Report collection success or failure.
+5. Provide source metadata.
+6. Support logging and diagnostics.
+
+Where applicable, connectors should support scheduled execution in later phases without forcing scheduling complexity into Phase 1.
+
+## 6.4 Raw Data Preservation
+
+Original source information must be preserved before transformation.
+
+Each ingestion record must contain:
+
+- Unique ingestion identifier (`Id`)
+- Source type (`ManualEntry`, `FileImport`, `UrlSubmission`, etc.)
+- Optional `DataSourceId`
+- Original URL or file reference
+- Collection timestamp (`CollectedAtUtc`)
+- Content type / MIME type
+- Relative storage key referencing raw content on local filesystem (no arbitrary paths)
+- Content hash (SHA-256)
+- Processing status
+- Error information
+- Retention expiration timestamp (`RetainUntilUtc`, configurable; default **90 days**)
+- Correlation identifier
+
+Raw content files must be stored on the **local filesystem** under a configurable root directory (default: `./data/raw-ingestion`, Git-ignored) using generated UUID/hash-based filenames with strict path-traversal protection. Database rows store metadata and relative storage keys only (avoiding large BLOBs in SQLite).
+
+In **Phase 1A**, manual entry records minimal provenance metadata in `IngestionRecord` (`SourceType = ManualEntry`, `CollectedAtUtc`, `CorrelationId`, `ContentHash` of the submitted payload if applicable, and no external raw file blob required) and links it via `FlashSaleSource`. Full filesystem raw content storage and connector orchestration are introduced in **Phase 1B**.
+
+Raw content must be retained according to configurable retention policies. Metadata and audit provenance are preserved even after raw content expires.
+
+Sensitive information must not be unnecessarily exposed or stored.
+
+## 6.5 Web Collection Requirements
+
+Web collection (introduced manually in Phase 1C, automated in Phase 2) must support:
+
+- HTML retrieval
+- Relevant text extraction
+- Page title extraction
+- Metadata extraction (Open Graph, meta tags, structured data such as JSON-LD when present)
+- Detection of sale-related keywords (English and French)
+- Detection of expired promotions
+- Change detection via content hash
+
+Retailer-specific parsing rules may be implemented when generic extraction is insufficient.
+
+The system must respect applicable access restrictions, robots directives, rate limits, and website terms.
+
+It must not attempt to bypass CAPTCHAs, authentication restrictions, or anti-bot protections.
+
+Browser-based rendering may be added later for websites that require JavaScript execution.
+
+---
+
+# 7. Data Processing Pipeline
+
+The ingestion pipeline must separate collection from interpretation and publication.
+
+A single `IngestionRecord` may produce **zero, one, or many** `ExtractionResult` sale candidates (for example, a CSV/JSON file containing multiple sales, or an unrelated page producing zero candidates).
+
+Conversely, a single `FlashSale` may be linked to **multiple** `IngestionRecord`s via `FlashSaleSource` (for example, both an imported email and a submitted retailer URL referring to the same sale).
+
+## 7.1 Processing Stages
+
+### Stage 1: Collection
+
+Retrieve or receive information from the configured source and persist raw content to local filesystem storage.
+
+### Stage 2: Normalization
+
+Convert collected information into a standardized text/structured representation (preserving original metadata and encoding).
+
+### Stage 3: Classification
+
+Classify each collected item or candidate into one of five explicit categories:
+
+- `FlashSale` — Promotional event announced by a retailer (eligible for Phase 1 Flash Sale Explorer review).
+- `GeneralPromotion` — Ongoing brand messaging, newsletter signup, or generic loyalty/shipping offer.
+- `ProductDiscount` — Individual discounted product (reserved for future Discount Explorer domain; excluded from Flash Sale Explorer publishing).
+- `NotRelevant` — Unrelated content.
+- `Uncertain` — Insufficient signal to classify reliably (surfaced to administrator if needed).
+
+Only `FlashSale` candidates (and `Uncertain` items flagged for manual check) proceed into the Flash Sale Explorer review workflow. Other classifications are retained for diagnostics and potential future domain use.
+
+### Stage 4: Extraction
+
+Extract structured information into zero-to-many `ExtractionResult` candidates:
+
+- Retailer (raw text + optional matched `RetailerId`, which remains nullable until publication)
+- Event title
+- Description
+- Source language (`en`, `fr`, `unknown`)
+- Start date/time and source IANA time zone
+- End date/time and source IANA time zone
+- Discount details
+- Currency
+- Category key
+- Sale channel
+- Structured geographic scope
+- Source URL
+
+Never fabricate missing values, ambiguous years, or inferred geographic boundaries.
+
+### Stage 5: Validation
+
+Validate extracted information.
+
+Identify missing, inconsistent, expired, or suspicious values and record structured validation warnings.
+
+### Stage 6: Deduplication
+
+Detect potential matches against existing flash sales and pending candidates.
+
+Matching signals:
+
+- Matched or normalized retailer name
+- Canonicalized original URL
+- Normalized event title
+- Overlapping event dates
+- Source content hash / fingerprint
+
+Potential duplicates must **not** be silently discarded or merged. They are flagged for **administrator-reviewed duplicate resolution**, where the administrator chooses to:
+
+- Link the new `IngestionRecord` to the existing `FlashSale` via `FlashSaleSource`
+- Create it as a distinct `FlashSale`
+- Reject the candidate as a duplicate
+
+### Stage 7: Administrative Review
+
+Present extracted candidates side-by-side with raw/normalized source content, classification, confidence indicators, validation warnings, and duplicate flags.
+
+The administrator may:
+
+- Approve and publish (`Published`)
+- Approve without publishing (`Unpublished`)
+- Edit (including assigning/creating a retailer)
+- Resolve duplicate links
+- Reject (`Rejected`)
+- Request reprocessing
+
+### Stage 8: Publication
+
+Publish approved sales to the public website, recording the action in `AuditLog`.
+
+---
+
+# 8. Intelligent Extraction
+
+## 8.1 Extraction Strategy
+
+The extraction system must support interchangeable extraction engines.
+
+Phase 1 implementations use deterministic, zero-cost techniques:
+
+- HTML metadata and JSON-LD structured data
+- CSV/JSON field mapping
+- Regular expressions
+- Rule-based English and French text analysis
+
+AI-assisted extraction may be introduced in Phase 4 through a provider-independent interface. Do not build unused AI provider abstractions prematurely in Phase 1.
+
+## 8.2 AI Provider Independence
+
+When introduced in Phase 4, the application must not depend directly on a single AI provider.
+
+Potential providers include:
+
+- Google Gemini
+- OpenAI
+- Locally hosted language models
+
+Provider configuration and credentials must remain outside business logic.
+
+The initial application must function completely without paid AI services.
+
+## 8.3 Confidence and Evidence
+
+Extracted fields should include:
+
+- Extracted value
+- Confidence level/score
+- Source evidence snippet
+- Extraction method
+
+The system must distinguish between:
+
+- Explicitly confirmed information
+- Inferred information
+- Missing information
+
+Low-confidence or conflicting information must require administrative review.
+
+---
+
+# 9. Database Design
+
+## 9.1 Initial Database
+
+**SQLite** will be used for local development and Phase 1.
+
+**Entity Framework Core** (matching .NET 10 LTS) will provide database access and migrations.
+
+The database architecture must permit future migration to SQL Server or PostgreSQL by avoiding database-provider-specific logic in the domain layer.
+
+### SQLite Timestamp Handling
+
+Because SQLite does not natively support reliable SQL sorting and comparison on `DateTimeOffset`, all persisted timestamps must be stored as **UTC `DateTime`** (formatted consistently as ISO-8601 UTC via EF Core value conventions where needed), paired with an explicit **IANA time zone ID** string (e.g., `America/Toronto`) on time-zoned event fields.
+
+## 9.2 Core Entities
+
+| Entity | Purpose |
+|---|---|
+| `Retailer` | Retailer directory entry (with `NormalizedName`, `Slug`, timestamps, soft-delete fields). |
+| `RetailerLocation` | Physical store locations (schema ready for Phase 3; minimal/no UI in Phase 1). |
+| `FlashSale` | Flash sale event with separated `LifecycleStatus`, `PublicationStatus`, `VerificationOutcome`, structured `GeographicScope`, nullable `RetailerId` until publication, `SourceLanguage`, and soft-delete fields. |
+| `FlashSaleLocation` | Associates a flash sale with specific physical locations (when `AppliesToAllLocations == false`). |
+| `DataSource` | Connector configuration for automated/reusable sources. |
+| `IngestionRecord` | Preserved source metadata, raw content filesystem key, SHA-256 hash, retention expiry, processing status, and correlation ID. Created for **all** sources including `ManualEntry`. |
+| `ExtractionResult` | Zero-to-many extracted sale candidates per `IngestionRecord`, including `ClassificationCategory`, extracted fields, confidence, evidence snippets, validation warnings, duplicate match references, and review status. |
+| `ProcessingJob` | Tracks ingestion and processing execution batches, status, timestamps, and error summary. |
+| `FlashSaleSource` | Many-to-many join associating a `FlashSale` with one or more `IngestionRecord`s (supporting provenance and duplicate linking). |
+| `VerificationHistory` | Immutable log of verification checks per `FlashSale` (`CheckedAtUtc`, `Outcome`, `Method`, `Notes`, `SourceHttpStatus`, `ChangedFieldsJson`). |
+| `ApplicationUser` / Identity tables | ASP.NET Core Identity tables for authorized administrators. |
+| `AuditLog` | Immutable record of important administrative actions (create, edit, approve/publish, unpublish, reject, duplicate resolution, soft-delete, restore, config change). |
+
+## 9.3 Database Principles
+
+- Use stable unique identifiers (GUIDs).
+- Preserve creation and modification timestamps in UTC.
+- Preserve source IANA time zones where relevant.
+- Use appropriate indexes (status, category, retailer, `EndDateTimeUtc`, `StartDateTimeUtc`, `IsDeleted`, `ContentHash`, `NormalizedName`, `Slug`).
+- Enforce referential integrity.
+- Use global query filters for soft-deleted records (`IsDeleted == false`), explicitly bypassed only in admin recovery/audit views.
+- Never hard-delete `AuditLog` or `VerificationHistory` rows.
+- Separate `LifecycleStatus`, `PublicationStatus`, and `VerificationOutcome`.
+- Use EF Core migrations.
+- Avoid database-provider-specific logic in the domain layer.
+
+---
+
+# 10. Technical Architecture
+
+## 10.1 Architectural Style
+
+The initial application will use a **modular monolith**.
+
+Modules must have clearly defined responsibilities and internal boundaries.
+
+Microservices, distributed queues, and unnecessary abstraction layers are not required for Phase 1.
+
+## 10.2 Target Runtime and Toolchain (LTS)
+
+The project standardizes on currently supported Long Term Support (LTS) runtimes as of December 2026:
+
+| Component | Selected Version | Support Lifecycle |
+|---|---|---|
+| Backend Runtime & SDK | **.NET 10 (LTS)** | Released Nov 2025; supported until Nov 2028 |
+| Backend Framework | **ASP.NET Core Web API (.NET 10)** | Aligned with .NET 10 LTS |
+| ORM | **Entity Framework Core 10** (SQLite provider) | Aligned with .NET 10 LTS |
+| Auth | **ASP.NET Core Identity** (secure HTTP-only cookie auth) | Built into ASP.NET Core 10 |
+| API Docs & Errors | **OpenAPI** (`Microsoft.AspNetCore.OpenApi`) + RFC 9457 **`ProblemDetails`** | Built into ASP.NET Core 10 |
+| Frontend Runtime | **Node.js 26 Active LTS ("Lithium")** (`26.13.0+`) | Active LTS Oct 2026; EOL Apr 2029 |
+| Frontend Framework | **React + TypeScript + Vite** | Latest stable compatible with Node 26 LTS |
+| Backend Tests | **xUnit** (unit + `WebApplicationFactory` integration tests) | Compatible with .NET 10 |
+| Frontend Tests | **Vitest** + **React Testing Library** | Compatible with Vite / Node 26 LTS |
+
+> **Environment Prerequisite Note (pre-Phase 1A):** The local workstation currently has `.NET SDK 9.0.305` (STS) and `Node.js v23.10.0` (odd/non-LTS, EOL). Installing **.NET 10 SDK** and **Node.js 26 LTS** requires administrator/user approval per Section 18.3 before scaffolding begins.
+
+## 10.3 Backend Modules
+
+Proposed modules within the modular monolith solution:
+
+### FlashSales
+- Sale management and soft deletion
+- Lifecycle calculation rules
+- Publication rules (including required fields on publish)
+- Verification outcome updates and `VerificationHistory`
+
+### Retailers
+- Retailer management and soft deletion
+- Slug/normalization logic
+- Retailer locations (schema in Phase 1; discovery UI in Phase 3)
+
+### Ingestion
+- Source connectors (`ManualEntry`, `FileImport`, `UrlSubmission`)
+- Local filesystem raw content storage with configurable retention
+- `IngestionRecord`, `FlashSaleSource`, and `ProcessingJob` persistence
+
+### Extraction
+- Normalization and classification (`FlashSale`, `GeneralPromotion`, `ProductDiscount`, `NotRelevant`, `Uncertain`)
+- Deterministic rule-based extraction
+- Validation warnings, confidence indicators, and evidence snippets
+- Duplicate candidate detection
+
+### Administration
+- ASP.NET Core Identity authentication and authorization
+- First-admin bootstrapping (no hardcoded secrets)
+- Review queue workflows and duplicate resolution
+- `AuditLog` recording
+
+### SharedInfrastructure
+- EF Core SQLite configuration and migrations
+- Structured logging and correlation IDs
+- `ProblemDetails` exception handling and OpenAPI setup
+- Time/clock abstraction for deterministic testing
+
+## 10.4 Frontend
+
+**Technology:** React + TypeScript + Vite
+
+Two major areas:
+
+### Public Portal
+- Home page / active & upcoming sale listings
+- Sale detail page
+- Search, retailer, category, channel, and lifecycle status filters
+- Pagination and sorting
+- English / French language switcher
+
+### Administration Portal
+- Dashboard
+- Retailer management
+- Sale management (including manual entry, soft-delete/restore)
+- File import interface (5 MB max)
+- URL submission interface (Phase 1C)
+- Review queue (side-by-side raw source, classification, extraction, validation warnings, duplicate resolution)
+- Ingestion & processing history
+- Verification history view
+
+## 10.5 Frontend Principles
+
+- Responsive, mobile-first usability
+- Accessible controls (WCAG-conscious semantics, keyboard navigation, contrast)
+- Consistent visual components
+- Bilingual UI (English / French) using i18n resource files
+- Clear loading, empty, and error states (consuming `ProblemDetails` errors cleanly)
+- Separation of API client code from presentation components
+
+---
+
+# 11. Security Requirements
+
+The system must implement:
+
+- **ASP.NET Core Identity** administrator authentication using secure **cookie authentication**:
+  - `HttpOnly`, `Secure` (in non-loopback/production; standard dev HTTPS), `SameSite=Lax` or `Strict`
+  - CSRF protection for state-changing cookie-authenticated endpoints (anti-forgery tokens or strict same-site + custom header check)
+  - Password hashing and lockout defaults from Identity
+- **First-admin bootstrapping without hardcoded secrets:** provision the initial administrator via a dedicated **CLI command** (refusing to overwrite existing administrators or embed default passwords in source control). Never commit passwords or API secrets to source control.
+- Server-side role/policy authorization on every administrative endpoint
+- Input validation on all requests (returning `ProblemDetails` on errors)
+- Protection against SQL injection (EF Core parameterized queries)
+- Safe HTML handling and output sanitization
+- Audit logging for sensitive administrative operations
+- Secure configuration management (user-secrets / environment variables)
+
+Additional ingestion security requirements:
+
+- **File import limits:** maximum **5 MB** per uploaded file in Phase 1. Allowlist extensions (`.txt`, `.html`, `.csv`, `.json`) **and** verify MIME/content sniffing; store on filesystem with generated filenames (preventing path traversal) and never execute uploaded files.
+- **SSRF protections for URL ingestion (Phase 1C):**
+  - Allow only standard HTTP and HTTPS URI schemes (`Uri.UriSchemeHttp` and `Uri.UriSchemeHttps`); reject all other schemes (such as `file`, `ftp`, `data`, `javascript`, and `gopher`).
+  - Resolve DNS and block loopback (`127.0.0.0/8`, `::1`), private RFC 1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), link-local/cloud metadata (`169.254.0.0/16`, `fe80::/10`), multicast, and reserved IPv4/IPv6 ranges.
+  - Pin the validated resolved IP address on the outbound connection (preventing DNS rebinding).
+  - Disable automatic redirects and **re-validate every redirect hop** (with a low max-redirect count, e.g., 3).
+  - Apply strict connection/request timeouts and response body size caps (e.g., 5 MB).
+- Sanitize all external HTML/text before display in both admin review and public pages.
+- Never execute instructions embedded in collected content (prompt-injection safety).
+- Treat future AI extraction results as untrusted input.
+
+---
+
+# 12. User Interface Requirements
+
+## 12.1 Public Home Page
+
+The home page must contain:
+
+- Application branding
+- Language selector (`EN` / `FR`)
+- Search bar (retailer or keyword)
+- Active flash sales (default view)
+- Upcoming flash sales
+- Retailer filter
+- Category filter (bilingual labels)
+- Sale channel filter (`Online`, `Physical`, `Both`)
+- Sale lifecycle status filter (`Active`, `Upcoming`, `Expired` — `Expired` unchecked/excluded by default)
+- Pagination controls and sort indicator
+
+Each sale card must display:
+
+- Retailer name (and logo if available)
+- Sale title
+- Discount information, if available
+- Start and end dates in the sale's local time zone (if known)
+- Lifecycle status badge
+- Online / physical-store availability badge
+
+## 12.2 Sale Details Page
+
+Display:
+
+- Complete event description (in source language, with language tag)
+- Retailer information and link
+- Promotional period (with explicit time zone when known)
+- Structured geographic availability
+- Sale channel
+- Original source link (safe external link)
+- Verification status and last verification timestamp (when verified)
+
+## 12.3 Administration Dashboard
+
+Display:
+
+- Total ingestion records
+- Pending review candidates (including flagged duplicates)
+- Published sales
+- Active sales
+- Upcoming sales
+- Expired sales
+- Processing failures
+
+## 12.4 Review Interface
+
+Administrators must be able to compare side-by-side:
+
+- Original/normalized source content (sanitized)
+- Classification category (`FlashSale`, `GeneralPromotion`, `ProductDiscount`, `NotRelevant`, `Uncertain`)
+- Extracted structured fields with confidence indicators and source evidence
+- Validation warnings
+- Potential duplicate matches with resolution actions (Link to existing, Keep separate, Reject as duplicate)
+
+They must be able to correct any field (including selecting or creating a retailer) before approving/publishing.
+
+---
+
+# 13. Sale Monitoring and Expiration
+
+The system must support periodic verification of published sales (automated scheduling in Phase 2; manual verification recording supported in Phase 1).
+
+Verification may detect:
+
+- Sale expiration
+- Updated event dates
+- Changed promotional information
+- Removed pages
+- Unavailable source content
+
+A temporarily inaccessible website must **not** automatically cause a sale to be marked expired.
+
+Every verification attempt must append a `VerificationHistory` record and update `FlashSale.VerificationOutcome` and `LastVerifiedAtUtc`.
+
+The system must distinguish:
+
+- `ConfirmedExpired` (explicit retailer statement or removed promo confirmed ended)
+- `DateBasedExpired` (computed from known `EndDateTimeUtc` < UTC now)
+- `VerificationFailed` (network error, HTTP 5xx, timeout, or temporary block)
+- `StatusUnknown` (insufficient evidence)
+
+---
+
+# 14. Logging and Observability
+
+The application must provide structured logging.
+
+Important events include:
+
+- Connector execution
+- Source retrieval and filesystem storage
+- Classification and extraction results
+- Validation failures
+- Duplicate detection and resolution decisions
+- Administrative authentication and actions
+- Publication and soft-delete/restore changes
+- Unexpected errors (mapped to RFC 9457 `ProblemDetails` with trace/correlation ID)
+
+Each ingestion execution must carry a correlation identifier.
+
+Processing failures on one record must not prevent unrelated records from being processed.
+
+---
+
+# 15. Testing Requirements
+
+## 15.1 Backend Unit Tests
+
+Unit tests must cover:
+
+- Sale lifecycle calculations (including UTC + IANA DST transitions such as `America/Toronto`)
+- Publication validation rules (including optional `RetailerId` prior to publish and required on publish)
+- Classification rules (all 5 explicit categories)
+- Deterministic extraction rules (verifying missing values are never fabricated)
+- Deduplication matching logic
+- Soft-delete query filter behavior
+- Authorization policies
+
+## 15.2 Integration Tests
+
+Integration tests must cover:
+
+- SQLite database operations and EF Core migrations
+- API endpoints, `ProblemDetails` error shapes, and OpenAPI schema generation
+- ASP.NET Core Identity cookie login/logout and authorization enforcement
+- Manual entry provenance (`IngestionRecord` + `FlashSaleSource`)
+- File imports (`TXT`, `HTML`, `CSV`, `JSON`, 5 MB size rejection, invalid type rejection, multi-candidate CSV/JSON)
+- URL ingestion and SSRF blocking (Phase 1C — private IPs, loopback, invalid schemes, redirect hopping, size/timeout limits)
+- Administrative review, duplicate resolution, soft-delete/restore, and `AuditLog` entries
+
+## 15.3 Frontend Tests
+
+Tests should cover:
+
+- Sale browsing and pagination
+- Search and all public filters (retailer, category, channel, status)
+- English / French language switching
+- Form validation (manual entry, login)
+- Administrative review and duplicate resolution UI
+
+## 15.4 Sample Data
+
+The development environment may contain clearly identified synthetic test records.
+
+Synthetic records must never be published as genuine retailer promotions.
+
+---
+
+# 16. Development Roadmap
+
+## Phase 1: Foundation and MVP (Local, Zero Paid Services)
+
+Phase 1 is divided into three incremental milestones so each slice can be built, tested, and reviewed independently.
+
+### Milestone 1A: Foundation, Core Domain, Auth, and Public Portal
+- Check installed versions and obtain approval before installing `.NET 10 LTS` and `Node.js 26 LTS`
+- Initialize Git repository (with `.gitignore` covering `./data/raw-ingestion`, SQLite DBs, secrets, `node_modules`, and `bin`/`obj`)
+- Scaffold ASP.NET Core 10 modular monolith solution and React + TypeScript + Vite frontend
+- SQLite + EF Core 10 setup with initial migrations, UTC + IANA time zone handling, and soft-delete filters
+- OpenAPI documentation and RFC 9457 `ProblemDetails` error handling
+- ASP.NET Core Identity with secure cookie auth and **CLI-based** first-admin bootstrap command
+- Retailer CRUD (with `NormalizedName`, `Slug`, 10 approved category keys, external HTTPS `LogoUrl` with UI fallback, soft-delete/restore)
+- Manual FlashSale CRUD with **minimal manual-entry provenance** (`IngestionRecord` + `FlashSaleSource` only; full ingestion pipeline deferred to 1B)
+- Mandatory `RetailerId`, `Title`, and `Category` on publish; `Unknown` `SaleChannel` allowed only with explicit admin warning logged in `AuditLog`
+- Separated `LifecycleStatus` (explicit UTC boundary/missing/invalid rules), `PublicationStatus`, `VerificationOutcome`, and `VerificationHistory` schema
+- Bilingual (`en`/`fr`) public portal: active/upcoming listings, search, retailer/category/channel/status filters, pagination, sorting, sale detail page, fallback retailer logo
+- Basic admin dashboard and audit logging
+- **Automated unit, integration, and frontend tests for 1A (all passing)**
+- **Git checkpoint** (clean committed state tagged/labeled for Milestone 1A completion)
+
+### Milestone 1B: Ingestion Pipeline, File Import, Extraction, and Review Queue
+- Full ingestion pipeline and configurable, Git-ignored local filesystem raw content storage (default `./data/raw-ingestion`) with SHA-256 hashing and retention metadata (default 90 days)
+- Pipeline supporting 0..* `ExtractionResult` candidates per `IngestionRecord` and M..N `FlashSaleSource` links
+- Explicit 5-category classification (`FlashSale`, `GeneralPromotion`, `ProductDiscount`, `NotRelevant`, `Uncertain`)
+- File Import connector (`.txt`, `.html`, `.csv`, `.json`, max 5 MB, validated MIME/extension)
+- Deterministic rule-based extraction (English & French basics, metadata/structured parsing, never fabricating missing data)
+- Duplicate detection and administrator-reviewed duplicate resolution
+- Side-by-side Admin Review Queue (edit, assign retailer, resolve duplicate, approve/publish, reject, request reprocessing)
+- **Automated backend, integration, and frontend tests for 1B (all passing)**
+- **Git checkpoint** (clean committed state tagged/labeled for Milestone 1B completion)
+
+### Milestone 1C: Manual URL Submission, Hardening, and Release Docs
+- Manual on-demand URL Submission connector with full SSRF defenses (HTTP/HTTPS URI scheme check, DNS validation, IP pinning, redirect hop re-validation, timeout & 5 MB download cap)
+- HTML sanitization hardening and content hash change detection
+- Manual verification check action writing to `VerificationHistory`
+- Startup, bootstrap, backup, and test documentation (README)
+- **Automated end-to-end, integration, and frontend tests for 1C covering URL ingestion, SSRF rejection, and admin-to-public workflows (all passing)**
+- **Git checkpoint** (clean committed state tagged/labeled for Milestone 1C completion)
+
+## Phase 2: Automated Collection
+
+Deliverables:
+
+- Dedicated promotional email integration
+- Scheduled website monitoring
+- Background processing
+- Improved extraction rules
+- Duplicate detection enhancements
+- Automated status verification and `VerificationHistory` updates
+- Automated raw content retention cleanup job
+
+## Phase 3: Geographic Intelligence and Additional Connectors
+
+Deliverables:
+
+- Retailer location management UI
+- City filtering
+- Postal code filtering
+- Distance-based discovery
+- Geographic search optimization
+- **FTP/SFTP** connector (aligned with Section 6.2)
+- **RSS/Atom** feed connector (aligned with Section 6.2)
+
+## Phase 4: Advanced Intelligence
+
+Deliverables:
+
+- AI-assisted extraction (provider-independent interface)
+- Improved classification and confidence scoring
+- Retailer-specific extraction strategies
+- Intelligent monitoring schedules
+
+## Phase 5: Ecosystem Expansion
+
+Deliverables:
+
+- Discount Explorer integration (via defined interfaces)
+- Personalized notifications
+- Favorite retailers
+- Public user accounts
+- Advanced analytics
+
+---
+
+# 17. Initial MVP Acceptance Criteria (End of Phase 1C)
+
+The first version will be considered complete when:
+
+1. The application runs locally on `.NET 10 LTS` and `Node.js 26 LTS` without paid services.
+2. An administrator can bootstrap an initial account via a **CLI command** (no hardcoded secrets) and authenticate via secure cookie auth.
+3. An administrator can create, edit, soft-delete, and restore retailers.
+4. An administrator can manually create a flash sale, with `IngestionRecord` and `FlashSaleSource` provenance preserved.
+5. An administrator can import supported files (`.txt`, `.html`, `.csv`, `.json`, up to 5 MB), including multi-record CSV/JSON files producing multiple extraction candidates.
+6. An administrator can submit a URL manually for ingestion with SSRF protections enforced.
+7. Original ingestion content is preserved on the local filesystem with SHA-256 hash and configurable retention metadata.
+8. Items are classified into the 5 explicit categories (`FlashSale`, `GeneralPromotion`, `ProductDiscount`, `NotRelevant`, `Uncertain`).
+9. Available sale information is extracted without fabricating missing values; `RetailerId` remains optional until publication.
+10. Duplicate candidates are flagged for administrator review and can be linked via `FlashSaleSource`, kept separate, or rejected.
+11. An administrator can review, edit, and approve/publish a sale (`RetailerId`, `Title`, and `Category` mandatory; `Unknown` `SaleChannel` allowed only with explicit admin warning), with actions logged in `AuditLog`.
+12. Only non-deleted sales with `PublicationStatus == Published` appear publicly.
+13. Visitors can search, paginate, sort, and filter by retailer, category, channel, and lifecycle status.
+14. The public interface supports English and French (including localized category labels).
+15. `LifecycleStatus`, `PublicationStatus`, and `VerificationOutcome` remain independent, UTC + IANA time zone rules calculate lifecycle accurately, and verification history is recorded.
+16. Expired sales are excluded from default active listings but viewable when explicitly filtered.
+17. API errors return RFC 9457 `ProblemDetails` and OpenAPI documentation is served in development.
+18. The backend enforces administrative permissions server-side.
+19. Core automated unit, integration, and frontend tests pass.
+20. The application can be built and launched using documented commands.
+
+---
+
+# 18. Antigravity Development Instructions
+
+The project will be developed using an AI coding agent.
+
+## 18.1 Agent Responsibilities
+
+The agent must:
+
+1. Review the specification.
+2. Propose an implementation plan for the active milestone only (starting with 1A).
+3. Identify architectural dependencies and prerequisites.
+4. Create the project structure.
+5. Implement features incrementally.
+6. Execute builds and tests.
+7. Diagnose and correct errors.
+8. Maintain documentation.
+9. Explain important architectural decisions.
+
+## 18.2 Development Constraints
+
+- Prefer maintainability over unnecessary complexity.
+- Follow SOLID principles where appropriate.
+- Keep business logic independent of infrastructure.
+- Avoid unnecessary abstractions and third-party dependencies.
+- Do not introduce paid services without approval.
+- Do not hardcode secrets.
+- Do not fabricate production data.
+- Do not implement future phases or milestones prematurely.
+- Keep modules independently testable.
+- Use clear naming conventions.
+- Document significant design decisions.
+
+## 18.3 Agent Autonomy
+
+The agent may autonomously:
+
+- Create project files
+- Generate application code
+- Create tests
+- Run builds
+- Fix compilation errors
+- Refactor generated code
+
+The agent must request approval before:
+
+- Deleting significant project data
+- Performing destructive database operations
+- Installing system-wide software (including .NET 10 SDK or Node.js 26 LTS)
+- Accessing external accounts
+- Publishing or deploying the application
+- Introducing paid services
+- Changing agreed architectural requirements
+
+---
+
+# 19. Future Architectural Considerations
+
+The system should remain extensible to support:
+
+- Multiple countries and currencies
+- Translated sale descriptions
+- Geographic search and proximity discovery
+- Retailer APIs
+- Mobile applications
+- Distributed processing
+- Cloud deployment and object storage (replacing local filesystem raw storage)
+- Dedicated search infrastructure
+- Independent Discount Explorer services
+
+These capabilities should influence clean interface boundaries and data modeling without introducing unnecessary complexity into Phase 1.
+
+---
+
+# 20. Project Principles
+
+**1. Source independence**  
+No single ingestion method controls the architecture.
+
+**2. Data reliability**  
+Unverified or missing promotional information is never presented as confirmed or fabricated.
+
+**3. Human oversight**  
+Administrators control publication and duplicate resolution.
+
+**4. Modularity**  
+Components are replaceable and independently testable without unnecessary abstractions.
+
+**5. Cost awareness**  
+The initial system operates without paid infrastructure or paid AI services.
+
+**6. Incremental delivery**  
+Deliver working milestones (1A → 1B → 1C) before adding advanced capabilities.
+
+**7. Geographic extensibility**  
+Start in Quebec using structured scopes and IANA time zones without restricting future expansion.
+
+**8. AI-assisted development**  
+Use AI to accelerate implementation while maintaining architectural discipline.
+
+---
+
+# 21. Open Design Decisions
+
+### Resolved in v1.1
+- Administrator authentication mechanism → **ASP.NET Core Identity with secure cookie auth**.
+- First-admin bootstrap method → **CLI command** (no hardcoded secrets).
+- Initial retail categories → **10 approved keys with bilingual labels** (see Section 3.2).
+- Raw content storage & retention → **Configurable local filesystem directory (default `./data/raw-ingestion`, Git-ignored), 90-day default retention**.
+- Retailer logo policy → **External HTTPS URLs with UI fallback image** (no uploads in Phase 1).
+- Initial file import limits → **5 MB max; `.txt`, `.html`, `.csv`, `.json`**.
+- URL ingestion scheduling (Phase 1) → **Manual on-demand in Phase 1C**.
+- Default visibility of expired sales → **Excluded from default listing; visible via explicit `Expired` status filter**.
+- Error format & API docs → **RFC 9457 `ProblemDetails` + OpenAPI**.
+- Target runtimes → **.NET 10 LTS + Node.js 26 Active LTS** (subject to version check and user approval before installation).
+- Phase 1 slicing → **Milestones 1A, 1B, 1C** (each with automated tests and a Git checkpoint).
+
+### Deferred Beyond Phase 1
+1. **Production hosting strategy:** Deferred beyond Phase 1.
+2. **Future AI extraction provider:** Deferred to Phase 4.
+3. **Retailer location data source:** Deferred to Phase 3.
+4. **Branding and final product name:** Working name remains *Flash Sale Explorer*.
+
+---
+
+**End of Project Specification v1.1**
