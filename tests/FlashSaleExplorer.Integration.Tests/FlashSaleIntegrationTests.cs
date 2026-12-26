@@ -96,6 +96,58 @@ public sealed class FlashSaleIntegrationTests
     }
 
     [Fact]
+    public async Task ManualVerification_UpdatesSaleAndAppendsImmutableHistory()
+    {
+        using var factory = new TestApiFactory();
+        using var admin = await factory.CreateAuthenticatedAdminClientAsync();
+        var retailerId = await CreateRetailerAsync(admin, "Verification Retailer");
+        var createResponse = await admin.PostAsJsonAsync("/api/admin/sales", new
+        {
+            retailerId,
+            title = "Verification Sale",
+            category = RetailCategory.Electronics,
+            sourceLanguage = "En",
+            saleChannel = "Online",
+            startDateTimeUtc = DateTime.UtcNow.AddHours(-1),
+            endDateTimeUtc = DateTime.UtcNow.AddHours(2),
+            timeZone = "America/Toronto"
+        });
+        createResponse.EnsureSuccessStatusCode();
+        var saleId = (await createResponse.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("id").GetGuid();
+        var publishResponse = await admin.PostAsJsonAsync(
+            $"/api/admin/sales/{saleId}/publish",
+            new { acknowledgeUnknownChannel = false });
+        publishResponse.EnsureSuccessStatusCode();
+
+        var verifyResponse = await admin.PostAsJsonAsync($"/api/admin/sales/{saleId}/verify", new
+        {
+            outcome = "VerifiedActive",
+            notes = "Retailer page confirms current dates.",
+            sourceHttpStatus = 200
+        });
+
+        Assert.Equal(HttpStatusCode.OK, verifyResponse.StatusCode);
+        var sale = await verifyResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("VerifiedActive", sale.GetProperty("verificationOutcome").GetString());
+        Assert.NotNull(sale.GetProperty("lastVerifiedAtUtc").GetString());
+        Assert.Equal("ManualAdmin", sale.GetProperty("verificationHistory")[0].GetProperty("method").GetString());
+
+        using var publicClient = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        var publicResponse = await publicClient.GetAsync($"/api/public/sales/{saleId}");
+        Assert.Equal(HttpStatusCode.OK, publicResponse.StatusCode);
+        var publicSale = await publicResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("VerifiedActive", publicSale.GetProperty("verificationOutcome").GetString());
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var history = await db.VerificationHistory.SingleAsync(record => record.FlashSaleId == saleId);
+        Assert.Equal("Retailer page confirms current dates.", history.Notes);
+        Assert.Equal(200, history.SourceHttpStatus);
+        Assert.Single(await db.AuditLogs.Where(log => log.Action == "ManualVerification").ToListAsync());
+    }
+
+    [Fact]
     public async Task PublicDiscovery_FiltersActiveUpcomingExpired_AndHidesUnpublishedOrDeleted()
     {
         using var factory = new TestApiFactory();

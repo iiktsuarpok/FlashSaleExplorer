@@ -77,12 +77,19 @@ public sealed record DuplicateResolutionRequest(
     Guid? ExistingFlashSaleId,
     bool Publish = false);
 
+public sealed record UrlSubmissionRequest(string Url);
+
 public sealed record CandidatePage(
     IReadOnlyList<CandidateResponse> Items,
     int Page,
     int PageSize,
     int TotalCount,
     int TotalPages);
+
+public sealed record CandidateApprovalResponse(
+    Guid ExtractionResultId,
+    Guid FlashSaleId,
+    PublicationStatus PublicationStatus);
 
 public static class IngestionEndpoints
 {
@@ -122,8 +129,88 @@ public static class IngestionEndpoints
             await db.Entry(record).Collection(r => r.ExtractionResults).LoadAsync(cancellationToken);
             return Results.Created($"/api/admin/ingestion/records/{record.Id}", ToRecord(record));
         })
+        .AddEndpointFilter<AntiforgeryEndpointFilter>()
+        .DisableAntiforgery()
         .Accepts<IFormFile>("multipart/form-data")
         .Produces<IngestionRecordResponse>(201);
+
+        admin.MapPost("/urls", async (
+            UrlSubmissionRequest request,
+            HttpContext httpContext,
+            IUrlFetcher fetcher,
+            FileIngestionProcessor processor,
+            AppDbContext db,
+            CancellationToken cancellationToken) =>
+        {
+            if (!Uri.TryCreate(request.Url, UriKind.Absolute, out var uri))
+            {
+                return Results.Problem(title: "A valid absolute HTTP or HTTPS URL is required.", statusCode: 400);
+            }
+            try
+            {
+                SafeUrlFetcher.ValidateUri(uri);
+            }
+            catch (UrlSubmissionException exception)
+            {
+                return Results.Problem(title: "URL submission rejected.", detail: exception.Message, statusCode: 400);
+            }
+
+            UrlFetchResult fetched;
+            try
+            {
+                fetched = await fetcher.FetchAsync(uri, cancellationToken);
+            }
+            catch (UrlSubmissionException exception)
+            {
+                return Results.Problem(title: "URL content could not be retrieved.", detail: exception.Message, statusCode: 422);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                return Results.Problem(title: "URL retrieval timed out.", statusCode: 422);
+            }
+            catch (HttpRequestException)
+            {
+                return Results.Problem(title: "The submitted URL could not be retrieved.", statusCode: 422);
+            }
+
+            var correlationId = httpContext.Items[CorrelationIdMiddleware.HeaderName] as string
+                ?? Guid.NewGuid().ToString("N");
+            await using var content = new MemoryStream(fetched.Content);
+            var (record, error) = await processor.ProcessAsync(
+                "url-submission.html",
+                fetched.ContentType,
+                content,
+                correlationId,
+                cancellationToken,
+                IngestionSourceType.UrlSubmission,
+                uri.AbsoluteUri);
+            if (record is null)
+            {
+                return Results.Problem(title: error ?? "URL ingestion failed.", statusCode: 422);
+            }
+            if (error is not null)
+            {
+                return Results.Problem(title: "URL ingestion processing failed.", detail: error, statusCode: 422);
+            }
+
+            var candidates = await db.ExtractionResults
+                .Where(candidate => candidate.IngestionRecordId == record.Id)
+                .ToListAsync(cancellationToken);
+            foreach (var candidate in candidates.Where(candidate => candidate.SourceUrl is null))
+            {
+                candidate.SourceUrl = fetched.FinalUri.AbsoluteUri;
+                var warnings = JsonSerializer.Deserialize<List<string>>(candidate.ValidationWarningsJson) ?? [];
+                warnings.Remove("Source URL is missing.");
+                candidate.ValidationWarningsJson = JsonSerializer.Serialize(warnings);
+            }
+            await db.SaveChangesAsync(cancellationToken);
+            await db.Entry(record).Collection(r => r.ExtractionResults).LoadAsync(cancellationToken);
+            return Results.Created($"/api/admin/ingestion/records/{record.Id}", ToRecord(record));
+        })
+        .AddEndpointFilter<AntiforgeryEndpointFilter>()
+        .Produces<IngestionRecordResponse>(201)
+        .ProducesProblem(400)
+        .ProducesProblem(422);
 
         admin.MapGet("/records", async (
             int? page,
@@ -148,6 +235,21 @@ public static class IngestionEndpoints
                 totalPages
             });
         });
+
+        admin.MapGet("/records/{id:guid}", async (
+            Guid id,
+            AppDbContext db,
+            CancellationToken cancellationToken) =>
+        {
+            var record = await db.IngestionRecords
+                .Include(ingestion => ingestion.ExtractionResults)
+                .FirstOrDefaultAsync(ingestion => ingestion.Id == id, cancellationToken);
+            return record is null
+                ? Results.Problem(title: "Ingestion record not found.", statusCode: 404)
+                : Results.Ok(ToRecord(record));
+        })
+        .Produces<IngestionRecordResponse>(200)
+        .ProducesProblem(404);
 
         admin.MapGet("/candidates", async (
             ExtractionReviewStatus? status,
@@ -255,7 +357,11 @@ public static class IngestionEndpoints
             candidate.UpdatedAtUtc = clock.UtcNow;
             await db.SaveChangesAsync(cancellationToken);
             return await CandidateWithRetailerNames(candidate, db, cancellationToken);
-        });
+        })
+        .AddEndpointFilter<AntiforgeryEndpointFilter>()
+        .Produces<CandidateResponse>(200)
+        .ProducesProblem(400)
+        .ProducesProblem(404);
 
         admin.MapPost("/candidates/{id:guid}/approve", async (
             Guid id,
@@ -274,6 +380,12 @@ public static class IngestionEndpoints
                 return Results.Problem(title: "Title is required.", statusCode: 400);
             if (!RetailCategory.IsValid(request.Category))
                 return Results.Problem(title: "Category is invalid.", statusCode: 400);
+            if (!string.IsNullOrWhiteSpace(request.SourceUrl)
+                && !UrlRules.IsValidHttpOrHttpsUrl(request.SourceUrl))
+                return Results.Problem(title: "Source URL must use HTTP or HTTPS.", statusCode: 400);
+            if (request.RetailerId.HasValue
+                && !await db.Retailers.AnyAsync(retailer => retailer.Id == request.RetailerId.Value, cancellationToken))
+                return Results.Problem(title: "Referenced retailer was not found or is deleted.", statusCode: 400);
             if (request.Publish && !request.RetailerId.HasValue)
                 return Results.Problem(title: "A retailer is required before publication.", statusCode: 400);
             if (request.Publish && request.SaleChannel == SaleChannel.Unknown && !request.AcknowledgeUnknownChannel)
@@ -311,7 +423,6 @@ public static class IngestionEndpoints
                 UpdatedAtUtc = now
             };
             db.FlashSales.Add(sale);
-            await db.SaveChangesAsync(cancellationToken);
             db.FlashSaleSources.Add(new FlashSaleSource
             {
                 FlashSaleId = sale.Id,
@@ -323,7 +434,6 @@ public static class IngestionEndpoints
             candidate.ReviewStatus = ExtractionReviewStatus.DistinctCreated;
             candidate.MatchedRetailerId = request.RetailerId;
             candidate.UpdatedAtUtc = now;
-            await db.SaveChangesAsync(cancellationToken);
 
             db.AuditLogs.Add(new AuditLog
             {
@@ -336,8 +446,15 @@ public static class IngestionEndpoints
                 OccurredAtUtc = now
             });
             await db.SaveChangesAsync(cancellationToken);
-            return Results.Ok(sale);
-        });
+            return Results.Created(
+                $"/api/admin/sales/{sale.Id}",
+                new CandidateApprovalResponse(candidate.Id, sale.Id, sale.PublicationStatus));
+        })
+        .AddEndpointFilter<AntiforgeryEndpointFilter>()
+        .Produces<CandidateApprovalResponse>(StatusCodes.Status201Created)
+        .ProducesProblem(400)
+        .ProducesProblem(404)
+        .ProducesProblem(409);
 
         admin.MapPost("/candidates/{id:guid}/reject", async (
             Guid id,
@@ -351,7 +468,10 @@ public static class IngestionEndpoints
             candidate.UpdatedAtUtc = clock.UtcNow;
             await db.SaveChangesAsync(cancellationToken);
             return Results.NoContent();
-        });
+        })
+        .AddEndpointFilter<AntiforgeryEndpointFilter>()
+        .Produces(StatusCodes.Status204NoContent)
+        .ProducesProblem(404);
 
         admin.MapPost("/candidates/{id:guid}/reprocess", async (
             Guid id,
@@ -366,7 +486,10 @@ public static class IngestionEndpoints
             candidate.UpdatedAtUtc = clock.UtcNow;
             await db.SaveChangesAsync(cancellationToken);
             return Results.NoContent();
-        });
+        })
+        .AddEndpointFilter<AntiforgeryEndpointFilter>()
+        .Produces(StatusCodes.Status204NoContent)
+        .ProducesProblem(404);
 
         admin.MapPost("/candidates/{id:guid}/duplicate", async (
             Guid id,
@@ -423,7 +546,11 @@ public static class IngestionEndpoints
             });
             await db.SaveChangesAsync(cancellationToken);
             return Results.NoContent();
-        });
+        })
+        .AddEndpointFilter<AntiforgeryEndpointFilter>()
+        .Produces(StatusCodes.Status204NoContent)
+        .ProducesProblem(400)
+        .ProducesProblem(404);
     }
 
     private static IngestionRecordResponse ToRecord(IngestionRecord record) => new(

@@ -41,6 +41,11 @@ public sealed record FlashSaleUpsertRequest(
 
 public sealed record PublishSaleRequest(bool AcknowledgeUnknownChannel = false);
 
+public sealed record ManualVerificationRequest(
+    VerificationOutcome Outcome,
+    string? Notes,
+    int? SourceHttpStatus = null);
+
 public sealed record ProvenanceSummaryDto(
     Guid IngestionRecordId,
     IngestionSourceType SourceType,
@@ -431,6 +436,67 @@ public static class FlashSaleEndpoints
             }, now);
 
             await db.SaveChangesAsync();
+
+            var reloaded = await LoadAdminSaleAsync(db, sale.Id);
+            return Results.Ok(ToAdminResponse(reloaded!, now));
+        })
+        .AddEndpointFilter<AntiforgeryEndpointFilter>()
+        .Produces<AdminFlashSaleResponse>(StatusCodes.Status200OK)
+        .ProducesProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status404NotFound);
+
+        admin.MapPost("/{id:guid}/verify", async (
+            Guid id,
+            ManualVerificationRequest request,
+            HttpContext httpContext,
+            AppDbContext db,
+            IClock clock,
+            CancellationToken cancellationToken) =>
+        {
+            if (request.Outcome == VerificationOutcome.NotVerified)
+            {
+                return Results.Problem(
+                    title: "A verification outcome is required.",
+                    statusCode: StatusCodes.Status400BadRequest);
+            }
+            if (request.SourceHttpStatus is < 100 or > 599)
+            {
+                return Results.Problem(
+                    title: "SourceHttpStatus must be between 100 and 599.",
+                    statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            var sale = await db.FlashSales.FirstOrDefaultAsync(s => s.Id == id, cancellationToken);
+            if (sale is null)
+            {
+                return Results.Problem(title: "Flash sale not found.", statusCode: StatusCodes.Status404NotFound);
+            }
+
+            var now = clock.UtcNow;
+            sale.VerificationOutcome = request.Outcome;
+            sale.LastVerifiedAtUtc = now;
+            sale.LifecycleStatus = LifecycleCalculator.Calculate(
+                sale.StartDateTimeUtc,
+                sale.EndDateTimeUtc,
+                now,
+                currentOutcome: request.Outcome).LifecycleStatus;
+            sale.UpdatedAtUtc = now;
+            db.VerificationHistory.Add(new VerificationHistory
+            {
+                FlashSaleId = sale.Id,
+                CheckedAtUtc = now,
+                Outcome = request.Outcome,
+                Method = "ManualAdmin",
+                Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim(),
+                SourceHttpStatus = request.SourceHttpStatus,
+                RecordedBy = httpContext.User.FindFirstValue(ClaimTypes.Email)
+            });
+            AddAudit(db, httpContext, "ManualVerification", sale.Id, new
+            {
+                outcome = request.Outcome,
+                request.SourceHttpStatus
+            }, now);
+            await db.SaveChangesAsync(cancellationToken);
 
             var reloaded = await LoadAdminSaleAsync(db, sale.Id);
             return Results.Ok(ToAdminResponse(reloaded!, now));

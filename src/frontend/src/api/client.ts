@@ -6,6 +6,7 @@ import type {
   FlashSaleUpsertRequest,
   IngestionCandidate,
   IngestionRecord,
+  ManualVerificationRequest,
   CandidateEditRequest,
   PagedResult,
   ProblemDetails,
@@ -143,6 +144,11 @@ export const api = {
           body: form,
         })
       },
+      submitUrl: (url: string) =>
+        request<IngestionRecord>('/api/admin/ingestion/urls', {
+          method: 'POST',
+          body: JSON.stringify({ url }),
+        }),
       records: (page = 1, pageSize = 20) =>
         request<PagedResult<IngestionRecord>>(`/api/admin/ingestion/records${buildQuery({ page, pageSize })}`),
       candidates: (params: {
@@ -218,6 +224,11 @@ export const api = {
         }),
       unpublish: (id: string) => request<AdminFlashSale>(`/api/admin/sales/${id}/unpublish`, { method: 'POST' }),
       reject: (id: string) => request<AdminFlashSale>(`/api/admin/sales/${id}/reject`, { method: 'POST' }),
+      verify: (id: string, payload: ManualVerificationRequest) =>
+        request<AdminFlashSale>(`/api/admin/sales/${id}/verify`, {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }),
       softDelete: (id: string) => request<void>(`/api/admin/sales/${id}`, { method: 'DELETE' }),
       restore: (id: string) => request<AdminFlashSale>(`/api/admin/sales/${id}/restore`, { method: 'POST' }),
     },
