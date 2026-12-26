@@ -26,6 +26,9 @@ export function AdminLayout() {
         <NavLink to="/admin/sales" className="nav-link">
           {t('nav.manageSales')}
         </NavLink>
+        <NavLink to="/admin/review" className="nav-link">
+          {t('nav.reviewQueue')}
+        </NavLink>
         <NavLink to="/admin/audit" className="nav-link">
           {t('nav.auditLog')}
         </NavLink>

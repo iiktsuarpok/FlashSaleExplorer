@@ -4,7 +4,9 @@ using FlashSaleExplorer.Api.Cli;
 using FlashSaleExplorer.Api.Modules.Admin;
 using FlashSaleExplorer.Api.Modules.Auth;
 using FlashSaleExplorer.Api.Modules.FlashSales;
+using FlashSaleExplorer.Api.Modules.Ingestion;
 using FlashSaleExplorer.Api.Modules.Retailers;
+using FlashSaleExplorer.Infrastructure.Ingestion;
 using FlashSaleExplorer.Domain.Common;
 using FlashSaleExplorer.Infrastructure.Identity;
 using FlashSaleExplorer.Infrastructure.Persistence;
@@ -80,6 +82,7 @@ builder.Services.AddAntiforgery(options =>
 });
 
 builder.Services.AddScoped<AdminBootstrapService>();
+builder.Services.AddScoped<FileIngestionProcessor>();
 
 builder.Services.AddProblemDetails(options =>
 {
@@ -127,6 +130,7 @@ app.MapHealthChecks("/health");
 app.MapAuthEndpoints();
 app.MapRetailerEndpoints();
 app.MapFlashSaleEndpoints();
+app.MapIngestionEndpoints();
 app.MapAdminEndpoints();
 
 app.Run();

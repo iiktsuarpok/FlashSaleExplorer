@@ -41,6 +41,8 @@ public sealed class IngestionRecord
     public string CorrelationId { get; set; } = string.Empty;
 
     public ICollection<FlashSaleSource> FlashSaleSources { get; set; } = [];
+    public ICollection<ExtractionResult> ExtractionResults { get; set; } = [];
+    public ICollection<ProcessingJob> ProcessingJobs { get; set; } = [];
 }
 
 public sealed class FlashSaleSource

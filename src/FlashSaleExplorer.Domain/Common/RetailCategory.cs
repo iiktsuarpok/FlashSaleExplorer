@@ -31,4 +31,26 @@ public static class RetailCategory
 
     public static bool IsValid(string? key) =>
         !string.IsNullOrWhiteSpace(key) && ValidKeys.Contains(key);
+
+    public static string NormalizeOrOther(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return Other;
+        var key = value.Trim().ToLowerInvariant()
+            .Replace(" ", "_")
+            .Replace("&", "")
+            .Replace("-", "_");
+        return key switch
+        {
+            "electronics" or "electronique" or "électronique" => Electronics,
+            "apparel" or "clothing" or "vetements" or "vêtements" => Apparel,
+            "home" or "home_garden" or "homegarden" or "maison_et_jardin" => HomeGarden,
+            "groceries" or "grocery" or "epicerie" or "épicerie" => Groceries,
+            "beauty" or "beaute" or "beauté" => Beauty,
+            "sports" or "sports_outdoors" or "sportspleinair" or "sports_et_plein_air" => SportsOutdoors,
+            "toys" or "toys_games" or "jouets_et_jeux" => ToysGames,
+            "automotive" or "auto" or "automobile" => Automotive,
+            "general_retail" or "generalretail" or "commerce_general" or "commercegénéral" => GeneralRetail,
+            _ => IsValid(key) ? key : Other
+        };
+    }
 }

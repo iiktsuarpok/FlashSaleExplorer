@@ -4,13 +4,13 @@ Bilingual (English / French) web platform for collecting, validating, reviewing,
 
 See [docs/FlashSale.txt](docs/FlashSale.txt) for **Project Specification v1.1**.
 
-## Architecture (Phase 1A)
+## Architecture (Phase 1A-1B)
 
 Lean modular monolith:
 
-- `src/FlashSaleExplorer.Domain` — Pure entities, enums, 10 retail category keys, `LifecycleCalculator` (UTC boundary rules), `PublicationValidator`, `IanaTimeZoneHelper`, URL/slug helpers, minimal Phase 1A `IngestionRecord` + `FlashSaleSource` provenance.
-- `src/FlashSaleExplorer.Infrastructure` — EF Core 10 + SQLite, ISO-8601 UTC converters, filtered unique indexes, global soft-delete filters, immutable `AuditLog`/`VerificationHistory`, ASP.NET Core Identity + `AdminBootstrapService`.
-- `src/FlashSaleExplorer.Api` — ASP.NET Core 10 Web API, RFC 9457 `ProblemDetails`, OpenAPI (`/openapi/v1.json` in Development), cookie/CSRF auth, CLI `bootstrap-admin`, Retailer/FlashSale/Public Discovery/Dashboard/Audit endpoints.
+- `src/FlashSaleExplorer.Domain` — Pure entities, enums, 10 retail category keys, `LifecycleCalculator` (UTC boundary rules), `PublicationValidator`, `IanaTimeZoneHelper`, URL/slug helpers, `IngestionRecord` + `FlashSaleSource` provenance, `ExtractionResult`, and `ProcessingJob`.
+- `src/FlashSaleExplorer.Infrastructure` — EF Core 10 + SQLite, ISO-8601 UTC converters, filtered unique indexes, global soft-delete filters, immutable `AuditLog`/`VerificationHistory`, ASP.NET Core Identity + `AdminBootstrapService`, filesystem raw storage and deterministic file extraction.
+- `src/FlashSaleExplorer.Api` — ASP.NET Core 10 Web API, RFC 9457 `ProblemDetails`, OpenAPI (`/openapi/v1.json` in Development), cookie/CSRF auth, CLI `bootstrap-admin`, Retailer/FlashSale/Public Discovery/Dashboard/Audit endpoints, and authorized file-import/review endpoints.
 - `src/frontend` — React + TypeScript + Vite (`en`/`fr` i18n, mobile-first UI, public portal + admin portal).
 - `tests/` — xUnit unit tests (`Domain.Tests`), `WebApplicationFactory` integration tests (`Integration.Tests`), and Vitest + React Testing Library tests (`src/frontend/src/**/*.test.tsx`).
 
@@ -74,4 +74,4 @@ npm test
 
 - Local SQLite database (`*.db*`) and `./data/raw-ingestion/` (reserved for Phase 1B filesystem raw storage) are **Git-ignored**.
 - Never commit secrets, passwords, or `.env` files.
-- Phase 1A creates minimal `ManualEntry` provenance metadata (`IngestionRecord` + `FlashSaleSource`). Full file import, raw storage, extraction, classification, deduplication, and review queue arrive in **Phase 1B**. Manual URL ingestion with SSRF defenses arrives in **Phase 1C**.
+- Phase 1A provides manual-entry provenance and the public/admin foundation. Phase 1B adds `.txt`, `.html`, `.csv`, and `.json` import, 5 MB/ MIME validation, SHA-256 filesystem raw storage, deterministic English/French extraction, classification, deduplication flags, and the admin review queue. Manual URL ingestion with SSRF defenses arrives in **Phase 1C**.

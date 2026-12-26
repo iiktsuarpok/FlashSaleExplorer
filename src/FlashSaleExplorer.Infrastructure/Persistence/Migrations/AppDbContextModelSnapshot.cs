@@ -243,6 +243,130 @@ namespace FlashSaleExplorer.Infrastructure.Persistence.Migrations
                     b.ToTable("VerificationHistory");
                 });
 
+            modelBuilder.Entity("FlashSaleExplorer.Domain.Provenance.ExtractionResult", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ClassificationCategory")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("TEXT");
+
+                    b.Property<double>("Confidence")
+                        .HasColumnType("REAL");
+
+                    b.Property<string>("CreatedAtUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Currency")
+                        .HasMaxLength(3)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(8000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DiscountDescription")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DuplicateMatchesJson")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EndDateTimeUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvidenceJson")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExtractedFieldsJson")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("FlashSaleId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("GeographicScopeJson")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("IngestionRecordId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("MatchedRetailerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RetailerRawText")
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReviewStatus")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SaleChannel")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceLanguage")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("StartDateTimeUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TimeZone")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedAtUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ValidationWarningsJson")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClassificationCategory");
+
+                    b.HasIndex("FlashSaleId");
+
+                    b.HasIndex("IngestionRecordId");
+
+                    b.HasIndex("ReviewStatus");
+
+                    b.ToTable("ExtractionResults");
+                });
+
             modelBuilder.Entity("FlashSaleExplorer.Domain.Provenance.FlashSaleSource", b =>
                 {
                     b.Property<Guid>("FlashSaleId")
@@ -323,6 +447,45 @@ namespace FlashSaleExplorer.Infrastructure.Persistence.Migrations
                     b.HasIndex("SourceType");
 
                     b.ToTable("IngestionRecords");
+                });
+
+            modelBuilder.Entity("FlashSaleExplorer.Domain.Provenance.ProcessingJob", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CompletedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CorrelationId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ErrorSummary")
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("IngestionRecordId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("StartedAtUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IngestionRecordId");
+
+                    b.HasIndex("Status");
+
+                    b.ToTable("ProcessingJobs");
                 });
 
             modelBuilder.Entity("FlashSaleExplorer.Domain.Retailers.Retailer", b =>
@@ -742,6 +905,24 @@ namespace FlashSaleExplorer.Infrastructure.Persistence.Migrations
                     b.Navigation("FlashSale");
                 });
 
+            modelBuilder.Entity("FlashSaleExplorer.Domain.Provenance.ExtractionResult", b =>
+                {
+                    b.HasOne("FlashSaleExplorer.Domain.FlashSales.FlashSale", "FlashSale")
+                        .WithMany()
+                        .HasForeignKey("FlashSaleId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("FlashSaleExplorer.Domain.Provenance.IngestionRecord", "IngestionRecord")
+                        .WithMany("ExtractionResults")
+                        .HasForeignKey("IngestionRecordId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("FlashSale");
+
+                    b.Navigation("IngestionRecord");
+                });
+
             modelBuilder.Entity("FlashSaleExplorer.Domain.Provenance.FlashSaleSource", b =>
                 {
                     b.HasOne("FlashSaleExplorer.Domain.FlashSales.FlashSale", "FlashSale")
@@ -756,6 +937,16 @@ namespace FlashSaleExplorer.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("FlashSale");
+
+                    b.Navigation("IngestionRecord");
+                });
+
+            modelBuilder.Entity("FlashSaleExplorer.Domain.Provenance.ProcessingJob", b =>
+                {
+                    b.HasOne("FlashSaleExplorer.Domain.Provenance.IngestionRecord", "IngestionRecord")
+                        .WithMany("ProcessingJobs")
+                        .HasForeignKey("IngestionRecordId")
+                        .OnDelete(DeleteBehavior.Cascade);
 
                     b.Navigation("IngestionRecord");
                 });
@@ -833,7 +1024,11 @@ namespace FlashSaleExplorer.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("FlashSaleExplorer.Domain.Provenance.IngestionRecord", b =>
                 {
+                    b.Navigation("ExtractionResults");
+
                     b.Navigation("FlashSaleSources");
+
+                    b.Navigation("ProcessingJobs");
                 });
 
             modelBuilder.Entity("FlashSaleExplorer.Domain.Retailers.Retailer", b =>

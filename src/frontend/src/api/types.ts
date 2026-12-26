@@ -118,6 +118,85 @@ export interface ProvenanceSummary {
   linkedBy?: string | null
 }
 
+export type ClassificationCategory =
+  | 'FlashSale'
+  | 'GeneralPromotion'
+  | 'ProductDiscount'
+  | 'NotRelevant'
+  | 'Uncertain'
+export type ExtractionReviewStatus =
+  | 'Pending'
+  | 'Approved'
+  | 'Rejected'
+  | 'Reprocessing'
+  | 'DuplicateLinked'
+  | 'DistinctCreated'
+
+export interface IngestionRecord {
+  id: string
+  sourceType: string
+  originalReference?: string | null
+  collectedAtUtc: string
+  contentType?: string | null
+  rawStorageKey?: string | null
+  contentHash?: string | null
+  processingStatus: string
+  errorMessage?: string | null
+  retainUntilUtc?: string | null
+  correlationId: string
+  extractionResultIds: string[]
+}
+
+export interface IngestionCandidate {
+  id: string
+  ingestionRecordId: string
+  classificationCategory: ClassificationCategory
+  retailerRawText?: string | null
+  matchedRetailerId?: string | null
+  matchedRetailerName?: string | null
+  title: string
+  description?: string | null
+  sourceLanguage: SourceLanguage
+  startDateTimeUtc?: string | null
+  endDateTimeUtc?: string | null
+  timeZone?: string | null
+  discountDescription?: string | null
+  currency?: string | null
+  category: string
+  saleChannel: SaleChannel
+  geographicScope: GeographicScope
+  sourceUrl?: string | null
+  confidence: number
+  evidence: string[]
+  validationWarnings: string[]
+  duplicateMatches: Array<{
+    flashSaleId: string
+    title: string
+    publicationStatus: string
+  }>
+  reviewStatus: ExtractionReviewStatus
+  flashSaleId?: string | null
+  createdAtUtc: string
+  updatedAtUtc: string
+}
+
+export interface CandidateEditRequest {
+  retailerId?: string | null
+  title: string
+  description?: string | null
+  sourceLanguage: SourceLanguage
+  startDateTimeUtc?: string | null
+  endDateTimeUtc?: string | null
+  timeZone?: string | null
+  discountDescription?: string | null
+  currency?: string | null
+  category: string
+  saleChannel: SaleChannel
+  sourceUrl?: string | null
+  publish: boolean
+  acknowledgeUnknownChannel?: boolean
+}
+
 export interface VerificationHistoryEntry {
   id: string
   checkedAtUtc: string

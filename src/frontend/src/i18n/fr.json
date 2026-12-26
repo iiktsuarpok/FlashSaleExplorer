@@ -7,6 +7,7 @@
     "dashboard": "Tableau de bord",
     "retailers": "Détaillants",
     "manageSales": "Ventes",
+    "reviewQueue": "File de révision",
     "auditLog": "Journal d’audit",
     "logout": "Déconnexion",
     "login": "Connexion"

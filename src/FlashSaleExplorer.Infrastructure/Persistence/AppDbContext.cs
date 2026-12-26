@@ -20,6 +20,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<VerificationHistory> VerificationHistory => Set<VerificationHistory>();
     public DbSet<IngestionRecord> IngestionRecords => Set<IngestionRecord>();
     public DbSet<FlashSaleSource> FlashSaleSources => Set<FlashSaleSource>();
+    public DbSet<ExtractionResult> ExtractionResults => Set<ExtractionResult>();
+    public DbSet<ProcessingJob> ProcessingJobs => Set<ProcessingJob>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
@@ -228,6 +230,57 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             entity.HasIndex(i => i.SourceType);
             entity.HasIndex(i => i.ContentHash);
             entity.HasIndex(i => i.CollectedAtUtc);
+        });
+
+        builder.Entity<ExtractionResult>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.ClassificationCategory).HasConversion<string>().HasMaxLength(24);
+            entity.Property(e => e.ReviewStatus).HasConversion<string>().HasMaxLength(24);
+            entity.Property(e => e.SourceLanguage).HasConversion<string>().HasMaxLength(16);
+            entity.Property(e => e.SaleChannel).HasConversion<string>().HasMaxLength(16);
+            entity.Property(e => e.RetailerRawText).HasMaxLength(300);
+            entity.Property(e => e.Title).HasMaxLength(300).IsRequired();
+            entity.Property(e => e.Description).HasMaxLength(8000);
+            entity.Property(e => e.TimeZone).HasMaxLength(100);
+            entity.Property(e => e.DiscountDescription).HasMaxLength(500);
+            entity.Property(e => e.Currency).HasMaxLength(3);
+            entity.Property(e => e.Category).HasMaxLength(50);
+            entity.Property(e => e.GeographicScopeJson).HasMaxLength(2000);
+            entity.Property(e => e.SourceUrl).HasMaxLength(1000);
+            entity.Property(e => e.EvidenceJson).HasMaxLength(4000);
+            entity.Property(e => e.ExtractedFieldsJson).HasMaxLength(4000);
+            entity.Property(e => e.ValidationWarningsJson).HasMaxLength(4000);
+            entity.Property(e => e.DuplicateMatchesJson).HasMaxLength(4000);
+
+            entity.HasOne(e => e.IngestionRecord)
+                .WithMany(i => i.ExtractionResults)
+                .HasForeignKey(e => e.IngestionRecordId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.FlashSale)
+                .WithMany()
+                .HasForeignKey(e => e.FlashSaleId)
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(e => e.IngestionRecordId);
+            entity.HasIndex(e => e.ReviewStatus);
+            entity.HasIndex(e => e.ClassificationCategory);
+        });
+
+        builder.Entity<ProcessingJob>(entity =>
+        {
+            entity.HasKey(j => j.Id);
+            entity.Property(j => j.Status).HasConversion<string>().HasMaxLength(24);
+            entity.Property(j => j.ErrorSummary).HasMaxLength(4000);
+            entity.Property(j => j.CorrelationId).HasMaxLength(128).IsRequired();
+            entity.HasOne(j => j.IngestionRecord)
+                .WithMany(i => i.ProcessingJobs)
+                .HasForeignKey(j => j.IngestionRecordId)
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(j => j.Status);
+            entity.HasIndex(j => j.IngestionRecordId);
         });
 
         builder.Entity<FlashSaleSource>(entity =>

@@ -4,6 +4,9 @@ import type {
   CurrentUser,
   DashboardSummary,
   FlashSaleUpsertRequest,
+  IngestionCandidate,
+  IngestionRecord,
+  CandidateEditRequest,
   PagedResult,
   ProblemDetails,
   PublicFlashSaleCard,
@@ -61,7 +64,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const method = (init.method ?? 'GET').toUpperCase()
   const headers = new Headers(init.headers)
 
-  if (init.body !== undefined && !headers.has('Content-Type')) {
+  if (init.body !== undefined && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
 
@@ -131,6 +134,55 @@ export const api = {
   },
   admin: {
     dashboard: () => request<DashboardSummary>('/api/admin/dashboard'),
+    ingestion: {
+      importFile: (file: File) => {
+        const form = new FormData()
+        form.append('file', file)
+        return request<IngestionRecord>('/api/admin/ingestion/import', {
+          method: 'POST',
+          body: form,
+        })
+      },
+      records: (page = 1, pageSize = 20) =>
+        request<PagedResult<IngestionRecord>>(`/api/admin/ingestion/records${buildQuery({ page, pageSize })}`),
+      candidates: (params: {
+        status?: string
+        classification?: string
+        page?: number
+        pageSize?: number
+      }) => request<PagedResult<IngestionCandidate>>(
+        `/api/admin/ingestion/candidates${buildQuery(params)}`
+      ),
+      getCandidate: (id: string) =>
+        request<IngestionCandidate>(`/api/admin/ingestion/candidates/${id}`),
+      getRaw: async (id: string) => {
+        const resp = await fetch(`/api/admin/ingestion/candidates/${id}/raw`, { credentials: 'include' })
+        if (!resp.ok) throw await parseError(resp)
+        return await resp.text()
+      },
+      updateCandidate: (id: string, payload: CandidateEditRequest) =>
+        request<IngestionCandidate>(`/api/admin/ingestion/candidates/${id}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        }),
+      approveCandidate: (id: string, payload: CandidateEditRequest) =>
+        request<unknown>(`/api/admin/ingestion/candidates/${id}/approve`, {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }),
+      rejectCandidate: (id: string) =>
+        request<void>(`/api/admin/ingestion/candidates/${id}/reject`, { method: 'POST' }),
+      reprocessCandidate: (id: string) =>
+        request<void>(`/api/admin/ingestion/candidates/${id}/reprocess`, { method: 'POST' }),
+      resolveDuplicate: (id: string, action: string, existingFlashSaleId?: string) =>
+        request<void>(`/api/admin/ingestion/candidates/${id}/duplicate`, {
+          method: 'POST',
+          body: JSON.stringify({
+            action,
+            existingFlashSaleId: existingFlashSaleId || null,
+          }),
+        }),
+    },
     auditLogs: (page = 1, pageSize = 25) =>
       request<PagedResult<AuditLogEntry>>(`/api/admin/audit-logs${buildQuery({ page, pageSize })}`),
     retailers: {

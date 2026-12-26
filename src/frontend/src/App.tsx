@@ -7,6 +7,7 @@ import { AdminDashboardPage } from './pages/admin/AdminDashboardPage'
 import { AdminLayout } from './pages/admin/AdminLayout'
 import { AdminLoginPage } from './pages/admin/AdminLoginPage'
 import { AdminRetailersPage } from './pages/admin/AdminRetailersPage'
+import { AdminReviewPage } from './pages/admin/AdminReviewPage'
 import { AdminSalesPage } from './pages/admin/AdminSalesPage'
 import { PublicHomePage } from './pages/public/PublicHomePage'
 import { SaleDetailPage } from './pages/public/SaleDetailPage'
@@ -25,6 +26,7 @@ export function App() {
                 <Route index element={<AdminDashboardPage />} />
                 <Route path="retailers" element={<AdminRetailersPage />} />
                 <Route path="sales" element={<AdminSalesPage />} />
+                <Route path="review" element={<AdminReviewPage />} />
                 <Route path="audit" element={<AdminAuditPage />} />
               </Route>
               <Route path="*" element={<PublicHomePage />} />
