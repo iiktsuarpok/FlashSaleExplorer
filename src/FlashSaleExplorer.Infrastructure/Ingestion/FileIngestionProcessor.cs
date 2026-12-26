@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Net;
 using FlashSaleExplorer.Domain.Common;
 using FlashSaleExplorer.Domain.FlashSales;
 using FlashSaleExplorer.Domain.Provenance;
@@ -24,7 +25,9 @@ public sealed class FileIngestionProcessor(
         string contentType,
         Stream content,
         string correlationId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IngestionSourceType sourceType = IngestionSourceType.FileImport,
+        string? originalReference = null)
     {
         var extension = Path.GetExtension(fileName).ToLowerInvariant();
         if (!IsSupported(extension, contentType))
@@ -66,8 +69,8 @@ public sealed class FileIngestionProcessor(
         var retentionDays = Math.Clamp(configuration.GetValue<int?>("Storage:RetentionDays") ?? 90, 1, 3650);
         var record = new IngestionRecord
         {
-            SourceType = IngestionSourceType.FileImport,
-            OriginalReference = fileName,
+            SourceType = sourceType,
+            OriginalReference = originalReference ?? fileName,
             CollectedAtUtc = now,
             ContentType = contentType,
             RawStorageKey = relativeKey,
@@ -91,6 +94,24 @@ public sealed class FileIngestionProcessor(
         {
             var text = Encoding.UTF8.GetString(bytes);
             var candidates = await ExtractCandidatesAsync(extension, text, record.Id, now, cancellationToken);
+            if (sourceType == IngestionSourceType.UrlSubmission && originalReference is not null)
+            {
+                var previousHash = await db.IngestionRecords
+                    .Where(existing => existing.SourceType == IngestionSourceType.UrlSubmission
+                        && existing.OriginalReference == originalReference)
+                    .OrderByDescending(existing => existing.CollectedAtUtc)
+                    .Select(existing => existing.ContentHash)
+                    .FirstOrDefaultAsync(cancellationToken);
+                if (previousHash is not null && !string.Equals(previousHash, hash, StringComparison.Ordinal))
+                {
+                    foreach (var candidate in candidates)
+                    {
+                        var warnings = JsonSerializer.Deserialize<List<string>>(candidate.ValidationWarningsJson) ?? [];
+                        warnings.Add("Source content changed since the previous URL submission.");
+                        candidate.ValidationWarningsJson = JsonSerializer.Serialize(warnings);
+                    }
+                }
+            }
             db.ExtractionResults.AddRange(candidates);
             record.ProcessingStatus = IngestionProcessingStatus.Processed;
             job.Status = ProcessingJobStatus.Completed;
@@ -328,18 +349,62 @@ public sealed class FileIngestionProcessor(
 
     private static Dictionary<string, string?> ParseHtml(string text)
     {
-        var title = Regex.Match(text, @"<title[^>]*>(.*?)</title>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
-        var ogTitle = Regex.Match(text, @"<meta[^>]+(?:property|name)=[""'](?:og:title|twitter:title)[""'][^>]+content=[""']([^""']+)[""']", RegexOptions.IgnoreCase);
-        var description = Regex.Match(text, @"<meta[^>]+(?:property|name)=[""'](?:og:description|description)[""'][^>]+content=[""']([^""']+)[""']", RegexOptions.IgnoreCase);
-        var body = Regex.Replace(text, @"<(script|style)[^>]*>.*?</\1>", " ", RegexOptions.IgnoreCase | RegexOptions.Singleline);
-        body = Regex.Replace(body, @"<[^>]+>", " ");
+        var sanitized = SanitizeHtml(text);
+        var title = Regex.Match(sanitized, @"<title[^>]*>(.*?)</title>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        var ogTitle = ReadMetaContent(sanitized, "og:title", "twitter:title");
+        var description = ReadMetaContent(sanitized, "og:description", "description");
+        var body = Regex.Replace(sanitized, @"<[^>]+>", " ");
         body = Regex.Replace(body, @"\s+", " ").Trim();
         var result = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
         {
-            ["title"] = ogTitle.Success ? ogTitle.Groups[1].Value : title.Success ? title.Groups[1].Value : null,
-            ["description"] = description.Success ? description.Groups[1].Value : body.Length > 8000 ? body[..8000] : body
+            ["title"] = WebUtility.HtmlDecode(ogTitle ?? (title.Success ? title.Groups[1].Value : null)),
+            ["description"] = WebUtility.HtmlDecode(description ?? (body.Length > 8000 ? body[..8000] : body)),
+            ["url"] = ReadMetaContent(sanitized, "og:url")
         };
         return result;
+    }
+
+    private static string SanitizeHtml(string html)
+    {
+        var sanitized = Regex.Replace(html, @"<!--.*?-->", " ", RegexOptions.Singleline);
+        foreach (var tag in new[] { "script", "style", "iframe", "object", "embed", "svg", "math", "template", "noscript", "form" })
+        {
+            sanitized = Regex.Replace(
+                sanitized,
+                $@"<{tag}\b[^>]*>.*?(?:</{tag}\s*>|$)",
+                " ",
+                RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        }
+        sanitized = Regex.Replace(
+            sanitized,
+            @"<(script|style|iframe|object|embed|svg|math|template|noscript|form)\b[^>]*/>",
+            " ",
+            RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        sanitized = Regex.Replace(sanitized, @"\s+on[a-z]+\s*=\s*(""[^""]*""|'[^']*'|[^\s>]+)", "", RegexOptions.IgnoreCase);
+        sanitized = Regex.Replace(
+            sanitized,
+            @"\s+(href|src|action|formaction)\s*=\s*(""|')\s*(javascript|data):.*?\2",
+            "",
+            RegexOptions.IgnoreCase);
+        return sanitized;
+    }
+
+    private static string? ReadMetaContent(string html, params string[] names)
+    {
+        foreach (Match tag in Regex.Matches(html, @"<meta\b[^>]*>", RegexOptions.IgnoreCase))
+        {
+            var name = Regex.Match(tag.Value, @"(?:name|property)\s*=\s*(""([^""]*)""|'([^']*)'|([^\s>]+))", RegexOptions.IgnoreCase);
+            if (!name.Success) continue;
+            var actualName = name.Groups[2].Success ? name.Groups[2].Value
+                : name.Groups[3].Success ? name.Groups[3].Value : name.Groups[4].Value;
+            if (!names.Contains(actualName, StringComparer.OrdinalIgnoreCase)) continue;
+
+            var content = Regex.Match(tag.Value, @"content\s*=\s*(""([^""]*)""|'([^']*)'|([^\s>]+))", RegexOptions.IgnoreCase);
+            if (!content.Success) continue;
+            return content.Groups[2].Success ? content.Groups[2].Value
+                : content.Groups[3].Success ? content.Groups[3].Value : content.Groups[4].Value;
+        }
+        return null;
     }
 
     private static Dictionary<string, string?> ParseText(string text)
@@ -415,7 +480,10 @@ public sealed class FileIngestionProcessor(
     {
         if (string.IsNullOrWhiteSpace(value)) return null;
         if (!Uri.TryCreate(value.Trim(), UriKind.Absolute, out var uri)) return null;
-        if (uri.Scheme is not ("http" or "https")) return null;
+        if (uri.Scheme is not ("http" or "https")
+            || !string.IsNullOrEmpty(uri.UserInfo)
+            || SafeUrlFetcher.HasSensitiveQueryParameter(uri))
+            return null;
         return uri.AbsoluteUri;
     }
 

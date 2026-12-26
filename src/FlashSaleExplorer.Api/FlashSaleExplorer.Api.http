@@ -7,3 +7,44 @@ Accept: application/json
 
 GET {{FlashSaleExplorer.Api_HostAddress}}/openapi/v1.json
 Accept: application/json
+
+###
+
+### Submit a retailer URL for on-demand ingestion (requires admin cookie + CSRF token)
+POST {{FlashSaleExplorer.Api_HostAddress}}/api/admin/ingestion/urls
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrfToken}}
+
+{
+  "url": "https://retailer.example.ca/promotions"
+}
+
+###
+
+### Unsafe/private destinations are rejected before retrieval
+POST {{FlashSaleExplorer.Api_HostAddress}}/api/admin/ingestion/urls
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrfToken}}
+
+{
+  "url": "http://127.0.0.1/"
+}
+
+###
+
+### Read the persisted ingestion record
+GET {{FlashSaleExplorer.Api_HostAddress}}/api/admin/ingestion/records/{{ingestionRecordId}}
+Accept: application/json
+
+###
+
+### Record a manual verification check (requires admin cookie + CSRF token)
+POST {{FlashSaleExplorer.Api_HostAddress}}/api/admin/sales/{{flashSaleId}}/verify
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrfToken}}
+
+{
+  "outcome": "VerifiedActive",
+  "notes": "Promotion confirmed on retailer page.",
+  "sourceHttpStatus": 200
+}

@@ -333,6 +333,38 @@ export function AdminSalesPage() {
                               <button type="button" className="btn btn-secondary btn-sm" onClick={() => openEdit(sale)}>
                                 {t('common.edit')}
                               </button>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => {
+                                  const outcomes = [
+                                    'VerifiedActive',
+                                    'VerifiedUpcoming',
+                                    'ConfirmedExpired',
+                                    'DateBasedExpired',
+                                    'VerificationFailed',
+                                    'NeedsReview',
+                                    'StatusUnknown',
+                                  ] as const
+                                  const answer = window.prompt(
+                                    t('admin.verificationOutcomePrompt', { outcomes: outcomes.join(', ') }),
+                                    'NeedsReview',
+                                  )
+                                  if (!answer) return
+                                  const outcome = outcomes.find((value) => value === answer)
+                                  if (!outcome) {
+                                    setError(t('admin.invalidVerificationOutcome', { outcome: answer }))
+                                    return
+                                  }
+                                  const notes = window.prompt(t('admin.verificationNotesPrompt')) ?? ''
+                                  void runAction(() => api.admin.sales.verify(sale.id, {
+                                    outcome,
+                                    notes,
+                                  }))
+                                }}
+                              >
+                                Verify
+                              </button>
                               {sale.publicationStatus !== 'Published' && (
                                 <button
                                   type="button"

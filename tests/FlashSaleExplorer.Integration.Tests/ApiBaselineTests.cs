@@ -52,5 +52,8 @@ public sealed class ApiBaselineTests : IClassFixture<WebApplicationFactory<Progr
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var json = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.True(json.TryGetProperty("openapi", out _));
+        var paths = json.GetProperty("paths");
+        Assert.True(paths.GetProperty("/api/admin/ingestion/urls").TryGetProperty("post", out _));
+        Assert.True(paths.GetProperty("/api/admin/sales/{id}/verify").TryGetProperty("post", out _));
     }
 }

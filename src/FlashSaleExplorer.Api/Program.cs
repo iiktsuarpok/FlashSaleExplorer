@@ -83,6 +83,7 @@ builder.Services.AddAntiforgery(options =>
 
 builder.Services.AddScoped<AdminBootstrapService>();
 builder.Services.AddScoped<FileIngestionProcessor>();
+builder.Services.AddScoped<IUrlFetcher, SafeUrlFetcher>();
 
 builder.Services.AddProblemDetails(options =>
 {

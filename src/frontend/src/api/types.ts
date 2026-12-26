@@ -26,6 +26,12 @@ export type VerificationOutcome =
   | 'NeedsReview'
   | 'StatusUnknown'
 
+export interface ManualVerificationRequest {
+  outcome: VerificationOutcome
+  notes?: string | null
+  sourceHttpStatus?: number | null
+}
+
 export type GeographicScopeType =
   | 'Unknown'
   | 'OnlineOnly'
