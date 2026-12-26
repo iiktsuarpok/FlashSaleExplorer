@@ -127,4 +127,24 @@ public sealed class PersistenceTests : IDisposable
         _db.VerificationHistory.Remove(history);
         Assert.Throws<InvalidOperationException>(() => _db.SaveChanges());
     }
+
+    [Fact]
+    public void ResolveDefaultDatabasePath_ResolvesRepoRootDataDirectoryFromSubdirectory()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"fse-root-{Guid.NewGuid():N}");
+        var nestedDir = Path.Combine(tempRoot, "src", "FlashSaleExplorer.Api");
+        Directory.CreateDirectory(nestedDir);
+        File.WriteAllText(Path.Combine(tempRoot, "FlashSaleExplorer.slnx"), "<Solution />");
+
+        try
+        {
+            var resolved = AppDbContextFactory.ResolveDefaultDatabasePath(nestedDir);
+            Assert.Equal(Path.Combine(tempRoot, "data", "flashsaleexplorer.db"), resolved);
+            Assert.True(Directory.Exists(Path.Combine(tempRoot, "data")));
+        }
+        finally
+        {
+            Directory.Delete(tempRoot, recursive: true);
+        }
+    }
 }

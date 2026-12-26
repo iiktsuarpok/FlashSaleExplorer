@@ -14,8 +14,11 @@ using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
-var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
-    ?? "Data Source=./data/flashsaleexplorer.db";
+var configuredConnection = builder.Configuration.GetConnectionString("DefaultConnection");
+var connectionString = string.IsNullOrWhiteSpace(configuredConnection)
+    || configuredConnection.Equals("Data Source=./data/flashsaleexplorer.db", StringComparison.OrdinalIgnoreCase)
+    ? $"Data Source={AppDbContextFactory.ResolveDefaultDatabasePath(builder.Environment.ContentRootPath)}"
+    : configuredConnection;
 
 builder.Services.AddSingleton<IClock, SystemClock>();
 builder.Services.AddDbContext<AppDbContext>(options =>
